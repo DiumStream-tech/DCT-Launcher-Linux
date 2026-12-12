@@ -16,15 +16,20 @@ sealed class Bridge
     Game? _game;
     string? _zip; // ZIP the player picked and was asked about
     int _busy;
+    readonly string[] _args;
+    bool _updated; // This start follows an update. Reported once.
 
     string SettingsFile => Path.Combine(_env.DataDir, "game-folder.txt");
     public bool Busy => _busy > 0;
 
-    public Bridge(Env env, string? gamePath, string? sourcesFile, Form window, Action<object> send)
+    public Bridge(Env env, string? gamePath, string? sourcesFile, string[] args, Form window, Action<object> send)
     {
-        (_env, _window, _send) = (env, window, send);
+        (_env, _window, _send, _args) = (env, window, send, args);
+        _updated = args.Contains(Updater.Done);
         _releases = new Releases(env, null, sourcesFile);
         _backups = new Backups(env);
+        // The exe that did the update needs a moment to close.
+        _ = Task.Run(async () => { await Task.Delay(_updated ? 5000 : 0); await _one.WaitAsync(); try { _releases.RemoveOldLaunchers(); } finally { _one.Release(); } });
         _installer = new Installer(env, _releases, _backups);
         var saved = File.Exists(SettingsFile) ? File.ReadAllText(SettingsFile).Trim() : null;
         var path = gamePath ?? (Game.IsGame(saved) ? saved : Game.Find());
@@ -88,6 +93,13 @@ sealed class Bridge
                 await _installer.Install(G, step => _send(new { ev = "step", step }));
                 return null;
             case "removeSupport": return _installer.Remove(G);
+            case "updateLauncher":
+            {
+                var latest = await _releases.Launcher(false) ?? throw new UserError("The new version is no longer available on GitHub.");
+                Updater.Start(await _releases.Download(latest), _args);
+                _window.BeginInvoke(Application.Exit);
+                return null;
+            }
             case "play": Shell($"steam://rungameid/{Game.SteamAppId}"); return null;
 
             case "install":
@@ -142,18 +154,26 @@ sealed class Bridge
         var store = new Store([], []);
         var kitLatest = "";
         var offline = "";
+        var launcher = "";
         try
         {
             store = await _releases.Mods(refresh);
             kitLatest = (await _releases.ModKit(refresh))?.Version ?? "";
         }
         catch (UserError e) { offline = e.Message; }
+        if (offline == "" && Updater.Possible)
+            try { launcher = (await _releases.Launcher(refresh))?.Version ?? ""; }
+            catch (UserError) { } // Mods matter more than this hint.
 
+        var updated = _updated;
+        _updated = false;
         var kit = Installer.ModKitState(g);
         return new
         {
             version,
             lang = Lang,
+            launcherUpdate = Util.CompareVersions(launcher, version) > 0 ? launcher : "",
+            updated,
             game = g.Root,
             running = _env.IsGameRunning(),
             ue4ss = Installer.Ue4ssState(g),
@@ -186,6 +206,7 @@ sealed class Bridge
             case "mod": Shell(Mods.DirOf(Mods.Get(mod))); break;
             case "backups": Directory.CreateDirectory(_env.BackupsDir); Shell(_env.BackupsDir); break;
             case "removed": Directory.CreateDirectory(_env.RemovedDir); Shell(_env.RemovedDir); break;
+            case "launcherPage": Shell("https://github.com/MajinBarx/DCT-Launcher/releases"); break;
             case "guide": Shell("https://github.com/MajinBarx/DCTModKit#readme"); break;
             case "addMods": Shell("https://github.com/MajinBarx/DCT-Mods/blob/main/CONTRIBUTING.md"); break;
             case "page":

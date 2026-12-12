@@ -16,10 +16,10 @@ sealed class MainForm : Form
     readonly Bridge _bridge;
     WebView2 _web = NewWeb();
 
-    public MainForm(Env env, string? gamePath, string? sourcesFile)
+    public MainForm(Env env, string? gamePath, string? sourcesFile, string[] args)
     {
         _env = env;
-        _bridge = new Bridge(env, gamePath, sourcesFile, this, Send);
+        _bridge = new Bridge(env, gamePath, sourcesFile, args, this, Send);
         Text = "DCT Launcher";
         BackColor = Color.FromArgb(0x13, 0x12, 0x17);
         Icon = new Icon(typeof(MainForm).Assembly.GetManifestResourceStream("app.ico")!);

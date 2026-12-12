@@ -8,6 +8,7 @@ static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        if (Updater.Handle(args)) return;
         // For testing: --game <folder> and --data <folder> keep everything away from the real game and saves.
         // --sources <file> uses a local sources.json instead of the published list.
         string? Arg(string name) => Array.IndexOf(args, name) is var i and >= 0 && i + 1 < args.Length ? args[i + 1] : null;
@@ -34,6 +35,6 @@ static class Program
                 Process.Start(new ProcessStartInfo("https://developer.microsoft.com/microsoft-edge/webview2/") { UseShellExecute = true });
             return;
         }
-        Application.Run(new MainForm(env, Arg("--game"), Arg("--sources")));
+        Application.Run(new MainForm(env, Arg("--game"), Arg("--sources"), args));
     }
 }

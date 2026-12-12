@@ -13,6 +13,7 @@ public sealed record Source(string Repo, string Author, IReadOnlyList<string>? M
 {
     public static readonly Source Own = new("MajinBarx/DCT-Mods", "MajinBarx");
     public static readonly Source Kit = new("MajinBarx/DCTModKit", "MajinBarx");
+    public static readonly Source Launcher = new("MajinBarx/DCT-Launcher", "MajinBarx");
 
     /// <summary>Reads sources.json. Entries that are not valid are left out, so one mistake never hides the others.</summary>
     public static List<Source> ParseList(string json)
@@ -49,7 +50,8 @@ public sealed class Releases
 
     // The approved community repos. Adding one there needs no new launcher version.
     const string SourceList = "https://raw.githubusercontent.com/MajinBarx/DCT-Mods/main/sources.json";
-    const long MaxDownload = 64 * 1024 * 1024;
+    const long MaxDownload = 64 * 1024 * 1024, MaxLauncher = 256 * 1024 * 1024;
+    const string LauncherId = "DCT-Launcher";
     static readonly TimeSpan Pause = TimeSpan.FromMinutes(5);
     readonly string? _sourcesFile;
     readonly ConcurrentDictionary<string, DateTime> _failed = new();
@@ -70,6 +72,20 @@ public sealed class Releases
     /// <summary>The newest finished ModKit, or null. Every mod depends on it, so pre-releases are never offered.</summary>
     public async Task<Release?> ModKit(bool refresh) =>
         Parse(await Fetch(Source.Kit, refresh), Source.Kit, "DCTModKit").FirstOrDefault(r => !r.Experimental);
+
+    /// <summary>The newest launcher, or null. A pre-release is only offered while there is no finished version.</summary>
+    public async Task<Release?> Launcher(bool refresh) =>
+        ParseLauncher(await Fetch(Source.Launcher, refresh));
+
+    public static Release? ParseLauncher(string json) => Parse(json, Source.Launcher, LauncherId, LauncherId + ".exe").FirstOrDefault();
+
+    /// <summary>Deletes launchers that were downloaded for an update.</summary>
+    public void RemoveOldLaunchers()
+    {
+        if (!Directory.Exists(_cache)) return;
+        foreach (var f in Directory.GetFiles(_cache, LauncherId + "-*.exe"))
+            try { File.Delete(f); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
 
     /// <summary>Our own mods first, then the approved community repos. An id that is taken can't be offered again.</summary>
     public async Task<Store> Mods(bool refresh)
@@ -130,7 +146,7 @@ public sealed class Releases
     }
 
     /// <summary>Newest release per id; a pre-release only counts if there is no finished one. Tags are "Id-v1.2.3", or "v1.2.3" when the repo holds one thing (soleId).</summary>
-    public static List<Release> Parse(string json, Source source, string? soleId = null)
+    public static List<Release> Parse(string json, Source source, string? soleId = null, string? asset = null)
     {
         var best = new Dictionary<string, Release>(StringComparer.OrdinalIgnoreCase);
         using var doc = JsonDocument.Parse(json);
@@ -145,7 +161,7 @@ public sealed class Releases
             {
                 var digest = a.Str("digest") ?? "";
                 var url = a.Str("browser_download_url") ?? "";
-                if (a.Str("name") != $"{id}-v{version}.zip" || !Regex.IsMatch(digest, @"^sha256:[0-9a-fA-F]{64}\z") ||
+                if (a.Str("name") != (asset ?? $"{id}-v{version}.zip") || !Regex.IsMatch(digest, @"^sha256:[0-9a-fA-F]{64}\z") ||
                     !url.StartsWith($"https://github.com/{source.Repo}/releases/download/", StringComparison.OrdinalIgnoreCase)) continue;
                 var pre = r.TryGetProperty("prerelease", out var p) && p.ValueKind == JsonValueKind.True;
                 if (best.TryGetValue(id, out var old) &&
@@ -166,7 +182,7 @@ public sealed class Releases
     public async Task<string> Download(Release r)
     {
         Directory.CreateDirectory(_cache);
-        var file = Path.Combine(_cache, $"{r.Id}-{r.Sha256[..12]}.zip");
+        var file = Path.Combine(_cache, $"{r.Id}-{r.Sha256[..12]}{(r.Id == LauncherId ? ".exe" : ".zip")}");
         if (File.Exists(file) && Util.Sha256(file) == r.Sha256) return file;
         var tmp = file + ".part";
         try
@@ -181,7 +197,7 @@ public sealed class Releases
                 int n;
                 while ((n = await src.ReadAsync(buf)) > 0)
                 {
-                    if ((total += n) > MaxDownload) throw new UserError($"The download of {r.Title} is larger than expected and was stopped.");
+                    if ((total += n) > (r.Id == LauncherId ? MaxLauncher : MaxDownload)) throw new UserError($"The download of {r.Title} is larger than expected and was stopped.");
                     await dst.WriteAsync(buf.AsMemory(0, n));
                 }
             }

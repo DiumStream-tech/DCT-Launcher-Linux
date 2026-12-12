@@ -214,6 +214,20 @@ try
     Ok(!mods.Get("SetMod").HasSettings && mods.Get("SetMod").Problem == "", "settings: a wrong list does not break the mod");
     Directory.Delete(sdir, true);
 
+    // Launcher updates
+    string Exe(string tag, bool pre, string name = "DCT-Launcher.exe", string repo = "DCT-Launcher") => $$"""{"tag_name":"{{tag}}","prerelease":{{(pre ? "true" : "false")}},"draft":false,"name":"x","assets":[{"name":"{{name}}","size":7,"digest":"sha256:{{Convert.ToHexString(System.Security.Cryptography.SHA256.HashData("new exe"u8))}}","browser_download_url":"https://github.com/MajinBarx/{{repo}}/releases/download/{{tag}}/{{name}}"}]}""";
+    Ok(Releases.ParseLauncher($"[{Exe("v0.9.0", true)},{Exe("v0.10.0", true)}]")?.Version == "0.10.0", "launcher: offers the newest pre-release while there is nothing else");
+    Ok(Releases.ParseLauncher($"[{Exe("v1.1.0", true)},{Exe("v1.0.0", false)}]")?.Version == "1.0.0", "launcher: prefers a finished version");
+    Ok(Releases.ParseLauncher($"[{Exe("v2.0.0", false, "Other.exe")},{Exe("v2.0.0", false, repo: "Elsewhere")}]") == null, "launcher: ignores other files and other repos");
+    var upNet = new Dictionary<string, string> { ["api.github.com/repos/MajinBarx/DCT-Launcher/"] = $"[{Exe("v9.0.0", true)}]", ["/v9.0.0/DCT-Launcher.exe"] = "new exe" };
+    var upd = new Releases(At("data8"), new FakeNet(upNet));
+    var newExe = await upd.Download((await upd.Launcher(true))!);
+    Ok(newExe.EndsWith(".exe") && File.ReadAllText(newExe) == "new exe", "launcher: downloads the new version");
+    upd.RemoveOldLaunchers();
+    Ok(!File.Exists(newExe) && Directory.EnumerateFiles(Path.GetDirectoryName(newExe)!).Any(), "launcher: removes the download afterwards, keeps the rest");
+    upNet["/v9.0.0/DCT-Launcher.exe"] = "evil exe";
+    Ok((await ThrowsAsync(async () => await upd.Download((await upd.Launcher(false))!))).Contains("damaged") && !Directory.EnumerateFiles(Path.GetDirectoryName(newExe)!, "*.exe*").Any(), "launcher: refuses a changed download");
+
     // Repair and removal
     File.Delete(game.ModKit + @"\Scripts\main.lua");
     File.Delete(game.Win64 + @"\dwmapi.dll");

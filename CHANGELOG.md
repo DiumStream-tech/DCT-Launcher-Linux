@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0 (pre-release)
+
+- The launcher tells you when a new version is available. **Update launcher** downloads it, checks the checksum, replaces the old file and starts again. Nothing is updated without your click
+
 ## 0.3.0 (pre-release)
 
 - **Settings:** mods can describe their settings in `mod.json` (type, default, limits, texts in several languages). The launcher shows them under **Settings** on the mod's card

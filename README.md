@@ -21,6 +21,12 @@ Needs 64-bit Windows 10 or 11 and the Steam version of DataCenter Tycoon.
 The app is not signed, so Windows may show "Windows protected your PC". Compare the checksum on the release page
 first, or build the app yourself. Then choose **More info** and **Run anyway**.
 
+## Updates
+
+From version 0.4.0 on, the launcher tells you when a new version is available. **Update launcher** downloads it from
+GitHub, compares the checksum, replaces the old file and starts again. Nothing is updated without your click, and if
+something goes wrong, you keep your current version. Older launchers have to be replaced by hand once.
+
 ## Community mods
 
 **Get mods** also shows mods from the community projects in [sources.json](https://github.com/MajinBarx/DCT-Mods/blob/main/sources.json).

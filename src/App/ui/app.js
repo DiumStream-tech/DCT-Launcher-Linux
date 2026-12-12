@@ -43,7 +43,10 @@ function say(text, bad = false) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { $("toast").textContent = ""; }, bad ? 12000 : 5000);
 }
-async function load(refresh = false) { S = await call("state", { refresh }); render(); }
+async function load(refresh = false) {
+  S = await call("state", { refresh }); render();
+  if (S.updated) say("DCT Launcher was updated to " + S.version);
+}
 // Runs a change, shows the result and reloads what is on disk.
 async function act(work, done) {
   if (ui.busy) return;
@@ -174,6 +177,13 @@ async function editSettings(m) {
     h("button.link", { type: "button", onclick: () => rows.forEach((r) => r.c.show(r.s.default)) }, "Use default values")];
   dialog("mid", nameOf(m) + " settings", h("p.dim", {}, S.running ? "Close the game to change settings." : "Changes work the next time you start the game."),
     h("div.sets", {}, rows.map((r) => r.el)), error, h("div.row", {}, buttons));
+}
+async function updateLauncher() {
+  if (ui.busy) return;
+  ui.busy = ui.updating = true; render();
+  // After a success the app closes, so everything stays locked until then.
+  try { await call("updateLauncher"); }
+  catch (e) { ui.busy = ui.updating = false; render(); say(e.message, true); }
 }
 const setup = () => { ui.step = 0; act(() => call("setup").catch((e) => { ui.step = -1; throw e; }), "Mod support is installed"); };
 
@@ -346,6 +356,10 @@ function render() {
         h("div.info", {}, h("h2", {}, "DataCenter Tycoon"), h("p", {}, `${S.running ? "Runs" : "Starts"} with ${on === 0 ? "no mods" : on === 1 ? "1 mod" : on + " mods"}. ${ue} and DCT ModKit ${S.modkit.version} are ready.`)),
         btn("link", "Repair or remove", () => { ui.setup = true; ui.step = -1; render(); })),
       S.running && h("div.note", {}, h("p", {}, "Close the game to change mods or restore saves.")),
+      S.launcherUpdate && h("div.note", {}, ui.updating
+        ? h("p", { role: "status" }, `Downloading DCT Launcher ${S.launcherUpdate}. The launcher closes and opens again by itself.`)
+        : [h("p", {}, `DCT Launcher ${S.launcherUpdate} is available. You have ${S.version}.`),
+          btn("link", "What's new", () => run("open", { what: "launcherPage" })), btn("btn", "Update launcher", updateLauncher)]),
       S.modkitUpdate && h("div.note", {}, h("p", {}, `DCT ModKit ${S.modkitUpdate} is available.`), btn("btn", "Update ModKit", setup)),
       h("main", {}, { mods: pageMods, get: pageGet, saves: pageSaves, create: pageCreate }[ui.tab]()));
   }
