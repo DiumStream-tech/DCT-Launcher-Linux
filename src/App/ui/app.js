@@ -78,7 +78,7 @@ const btn = (cls, text, onclick, props = {}) => h("button." + cls, { type: "butt
 // Dialogs ------------------------------------------------------------------------
 function dialog(wide, title, ...body) {
   const d = $("dialog");
-  d.className = wide ? "wide" : "";
+  d.className = wide === true ? "wide" : wide || "";
   d.setAttribute("aria-label", title);
   fill(d, h("h2", {}, title), body);
   if (!d.open) d.showModal();
@@ -125,6 +125,56 @@ async function zip(promise) {
   z.replaces ? "Update mod" : "Install mod", "Cancel",
   () => act(() => call("installZip"), z.name + (z.replaces ? " updated" : " installed")));
 }
+// Settings a mod describes in its mod.json. Only allowed values can be chosen here, and the app checks them again.
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+function snap(s, text) {
+  let n = parseFloat(String(text).replace(",", "."));
+  if (!Number.isFinite(n)) return null;
+  n = Math.min(s.max, Math.max(s.min, n));
+  if (s.step) n = s.min + Math.min(Math.round((n - s.min) / s.step), Math.floor((s.max - s.min) / s.step + 1e-6)) * s.step;
+  return +n.toPrecision(12);
+}
+function control(s, i, values) {
+  const id = "set" + i, common = { id, "aria-describedby": s.help || s.notAllowed ? id + "h" : null };
+  const put = (v) => { values[s.key] = v; };
+  if (s.type === "bool") {
+    const word = document.createTextNode("");
+    const el = h("button.switch", { ...common, type: "button", "aria-labelledby": id + "l", onclick: () => show(!values[s.key]) }, word, h("i"));
+    const show = (v) => { put(v); word.data = v ? "On" : "Off"; el.setAttribute("aria-pressed", String(v)); };
+    return { el, show };
+  }
+  if (s.type === "number") {
+    const range = h("input", { type: "range", min: s.min, max: s.max, step: s.step ?? "any", tabindex: "-1", "aria-hidden": "true", oninput: (e) => show(snap(s, e.target.value)) });
+    const box = h("input", { ...common, type: "text", inputmode: "decimal", autocomplete: "off",
+      oninput: (e) => { const v = snap(s, e.target.value); if (v != null) { put(v); range.value = v; } },
+      onchange: (e) => show(snap(s, e.target.value) ?? values[s.key]) });
+    const show = (v) => { put(v); range.value = v; box.value = v; };
+    return { el: h("div.num", {}, range, box, s.unit && h("span", {}, s.unit)), show };
+  }
+  const el = h("select", { ...common, onchange: () => put(s.options[el.selectedIndex].value) }, s.options.map((o) => h("option", {}, o.label)));
+  return { el, show: (v) => { put(v); el.selectedIndex = s.options.findIndex((o) => same(o.value, v)); } };
+}
+async function editSettings(m) {
+  let list;
+  try { list = await call("settings", { mod: m.id }); } catch (e) { return say(e.message, true); }
+  const values = {}, error = h("p.bad", { role: "alert" });
+  const rows = list.map((s, i) => {
+    const c = control(s, i, values), id = "set" + i;
+    c.show(s.current);
+    return { s, c, el: h("div.set", {}, h("div", {}, h(s.type === "bool" ? "b" : "label", { id: id + "l", for: s.type === "bool" ? null : id }, s.label),
+      (s.help || s.notAllowed) && h("div", { id: id + "h" }, s.help && h("p", {}, s.help),
+        s.notAllowed && h("p.bad", {}, `It is set to ${s.notAllowed} now, which this mod does not allow. Saving changes that.`))), c.el) };
+  });
+  const save = async () => {
+    buttons.forEach((b) => { b.disabled = true; });
+    try { await call("saveSettings", { mod: m.id, values }); close(); say("Settings of " + nameOf(m) + " saved"); }
+    catch (e) { error.textContent = e.message; buttons.forEach((b) => { b.disabled = false; }); }
+  };
+  const buttons = [h("button.btn", { type: "button", onclick: save, disabled: S.running }, "Save settings"), h("button.alt", { type: "button", onclick: close }, "Cancel"),
+    h("button.link", { type: "button", onclick: () => rows.forEach((r) => r.c.show(r.s.default)) }, "Use default values")];
+  dialog("mid", nameOf(m) + " settings", h("p.dim", {}, S.running ? "Close the game to change settings." : "Changes work the next time you start the game."),
+    h("div.sets", {}, rows.map((r) => r.el)), error, h("div.row", {}, buttons));
+}
 const setup = () => { ui.step = 0; act(() => call("setup").catch((e) => { ui.step = -1; throw e; }), "Mod support is installed"); };
 
 // Pages --------------------------------------------------------------------------
@@ -147,6 +197,7 @@ function modCard(m, i) {
     bars(m.id),
     h("div.foot", {},
       h("button.link", { type: "button", "aria-expanded": String(open), "data-k": "o" + m.id, onclick: () => { ui.open = open ? null : m.id; render(); } }, open ? "Close" : "Options"),
+      m.hasSettings && btn("link", "Settings", () => editSettings(m), { "data-k": "s" + m.id, "aria-label": "Settings of " + nameOf(m) }),
       up && btn("link", "Update to " + up.version, () => installMod(up)),
       h("span.small.dim", {}, `Loads ${ordinal(i + 1)}${m.version ? ", v" + m.version : ""}`)));
 }

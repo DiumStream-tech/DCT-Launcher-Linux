@@ -34,11 +34,12 @@ public sealed class Workshop(Env env, Game game, ModFolder mods)
             "patch" => (Path.Combine("patches", "patch.json"), PatchTemplate),
             _ => throw new UserError("Choose what the mod should do."),
         };
-        var manifest = JsonSerializer.Serialize(new Dictionary<string, string>
+        var manifest = JsonSerializer.Serialize(new Dictionary<string, object>
         {
             ["id"] = id, ["name"] = name, ["version"] = "1.0.0", ["author"] = "", ["description"] = "",
             ["min_modkit"] = kind == "patch" ? "0.2.0" : "0.1.0", ["multiplayer"] = "host_only",
-        }, new JsonSerializerOptions { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+            ["settings"] = kind == "lua" ? LuaSettings : null!,
+        }.Where(p => p.Value != null).ToDictionary(), new JsonSerializerOptions { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
         Util.WriteText(Path.Combine(dir, file), text);
         Util.WriteText(Path.Combine(dir, "mod.json"), manifest + "\r\n");
         return id;
@@ -60,12 +61,26 @@ public sealed class Workshop(Env env, Game game, ModFolder mods)
 
         """;
 
+    // The launcher shows these to players. The defaults must match DCT.config in main.lua.
+    static readonly object LuaSettings = new object[]
+    {
+        new
+        {
+            key = "say_hello", type = "bool", @default = true,
+            label = new { en = "Say hello", de = "Begrüßung" },
+            help = new { en = "Writes a greeting to the log.", de = "Schreibt eine Begrüßung ins Log." },
+        },
+    };
+
     const string LuaTemplate = """
         -- DCT is the ModKit API: https://github.com/MajinBarx/DCTModKit#readme
-        local cfg = DCT.config({ greeting = "Hello from my mod" })
+        -- Players change these under Settings in the launcher, if mod.json describes them.
+        local cfg = DCT.config({ say_hello = true })
 
         DCT.on("game_ready", function(game_state)
-          DCT.log("%s, host or solo: %s", cfg.greeting, tostring(DCT.has_authority()))
+          if cfg.say_hello then
+            DCT.log("Hello from my mod, host or solo: %s", tostring(DCT.has_authority()))
+          end
         end)
 
         """;
@@ -144,6 +159,11 @@ public sealed class Workshop(Env env, Game game, ModFolder mods)
         if (mod.Problem != "") issues.Add("mod.json: " + mod.Problem);
         if (mod.Description == "") issues.Add("mod.json: The description is empty.");
         if (mod.Author == "") issues.Add("mod.json: The author is empty.");
+        if (File.Exists(Path.Combine(dir, "mod.json")) && !mod.Blocked)
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, "mod.json")), Util.Lax);
+            ModSettings.Parse(doc.RootElement, "en", issues);
+        }
         var targets = HasDump ? DumpTargets() : null;
         var (tweaks, patches) = (JsonFiles(dir, "tweaks"), JsonFiles(dir, "patches"));
         foreach (var file in tweaks) Read(file, "tweaks", issues, (t, at) => CheckTweak(t, at, issues, targets));

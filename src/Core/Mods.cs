@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 namespace DctLauncher;
 
 public sealed record Mod(string Id, string Folder, string Name, string Description, string Version, string Author,
-    bool On, bool ChangesCode, bool Approved, bool HasScript, string Problem, bool Blocked);
+    bool On, bool ChangesCode, bool Approved, bool HasScript, string Problem, bool Blocked, bool HasSettings = false);
 
 /// <summary>What a ZIP would install. Shown before anything is copied.</summary>
 public sealed record ModZip(string Id, string Name, string Version, string Author, bool ChangesCode, bool HasScript, string Replaces);
@@ -106,7 +106,7 @@ public sealed partial class ModFolder(Env env, Game game)
                 found.Add((new Mod(id, folder, m.Str("name") ?? id, m.Str("description") ?? "", m.Str("version") ?? "0.0.0",
                     m.Str("author") ?? "", order.IsOn(id) && problem == "" && (!patches || approved.Contains(id)),
                     patches, approved.Contains(id), File.Exists(Path.Combine(dir, m.Str("main") ?? "main.lua")),
-                    problem, problem != ""), requires));
+                    problem, problem != "", ModSettings.Parse(m, "en").Count > 0), requires));
             }
             catch (Exception e) when (e is JsonException or IOException or InvalidOperationException)
             {
@@ -150,6 +150,25 @@ public sealed partial class ModFolder(Env env, Game game)
         var lines = File.Exists(ApprovalFile) ? File.ReadAllLines(ApprovalFile).ToList()
             : ["# Mods that may change game code in memory. One mod id per line."];
         if (!lines.Any(l => l.Trim() == id)) Util.WriteText(ApprovalFile, string.Join("\r\n", lines.Append(id)) + "\r\n");
+    }
+
+    // Settings ----------------------------------------------------------------------
+
+    string ConfigFile(Mod m) => Path.Combine(DirOf(m), "config.json");
+
+    List<Setting> Described(Mod m, string lang)
+    {
+        using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(DirOf(m), "mod.json")), Util.Lax);
+        return ModSettings.Parse(doc.RootElement, lang);
+    }
+
+    public List<Setting> Settings(string id, string lang) => Get(id) is var m ? ModSettings.WithCurrent(Described(m, lang), ConfigFile(m)) : [];
+
+    public void SaveSettings(string id, JsonElement values, string lang)
+    {
+        env.RequireGameClosed();
+        var m = Get(id);
+        ModSettings.Save(Described(m, lang), values, ConfigFile(m));
     }
 
     void Revoke(string id)

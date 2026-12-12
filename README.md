@@ -29,6 +29,11 @@ versions are not reviewed one by one. Mods can run their own code on your PC, so
 
 Want your mods in the launcher? See [how to add your repo](https://github.com/MajinBarx/DCT-Mods/blob/main/CONTRIBUTING.md).
 
+## Mod settings
+
+Mods can offer settings, such as the language or a key. If a mod has some, its card shows **Settings**.
+Modders describe them in `mod.json`: see [Settings for players](https://github.com/MajinBarx/DCTModKit#settings-for-players).
+
 ## What it changes
 
 | Where | What |

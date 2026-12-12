@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0 (pre-release)
+
+- **Settings:** mods can describe their settings in `mod.json` (type, default, limits, texts in several languages). The launcher shows them under **Settings** on the mod's card
+- Only allowed values can be saved. Settings a mod does not describe stay hidden and untouched, and comments in `config.json` are kept
+- **Check this mod** finds mistakes in the settings list. New Lua mods start with an example
+
 ## 0.2.0 (pre-release)
 
 - **Get mods** also shows community mods from the approved projects in DCT-Mods (`sources.json`). New projects appear without a launcher update

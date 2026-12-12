@@ -178,6 +178,42 @@ try
     var packed = shop.Pack("LuaOne");
     Ok(mods.Inspect(packed) is { Id: "LuaOne", HasScript: true, Replaces: "1.0.0" }, "packed mod can be installed again");
 
+    // Mod settings
+    var sdir = game.Mods + @"\SetMod"; Directory.CreateDirectory(sdir);
+    var conf = sdir + @"\config.json";
+    void Manifest(string settings) => File.WriteAllText(sdir + @"\mod.json", $$"""{ "id": "SetMod", "name": "Set Mod", "version": "1.0.0", "settings": {{settings}} }""");
+    string Save(string json) => Throws(() => mods.SaveSettings("SetMod", System.Text.Json.JsonDocument.Parse(json).RootElement, "en"));
+    Setting Get(string key, string lang = "en") => mods.Settings("SetMod", lang).Single(s => s.Key == key);
+    Manifest("""
+        [ { "key": "lang", "type": "choice", "default": "auto", "label": { "en": "Language", "de": "Sprache" }, "options": [ { "value": "auto", "label": { "en": "Like the game", "de": "Wie im Spiel" } }, "de", "en" ] },
+          { "key": "cable_values.ShelfLaneWidth", "type": "number", "default": 25, "min": 20, "max": 25, "step": 0.1, "unit": "cm", "label": "Lane" },
+          { "key": "stacking", "type": "bool", "default": true },
+          { "key": "up", "type": "key", "default": "PAGE_UP" },
+          { "key": "bad1", "type": "number", "default": 5 }, { "key": "bad2", "type": "number", "default": 9, "min": 1, "max": 5 },
+          { "key": "../x", "type": "bool", "default": true }, { "key": "stacking", "type": "bool", "default": false }, 7 ]
+        """);
+    var shipped = "{\n  // keep me\n  \"stacking\": true, // and me\n  \"cable_values\": { \"ShelfLaneWidth\": 40, \"BundleGap\": 0 },\n  \"lang\": \"auto\",\n  \"dev\": false,\n}\n";
+    File.WriteAllText(conf, shipped);
+    Ok(mods.Get("SetMod").HasSettings && mods.Settings("SetMod", "en").Count == 4, "settings: shows the valid ones only, dev stays hidden");
+    Ok(shop.Check("SetMod").Count(i => i.StartsWith("mod.json, setting")) == 5, "settings: the check names the mistakes");
+    Ok(Get("lang", "de").Label == "Sprache" && Get("lang", "de").Options[0].Label == "Wie im Spiel" && Get("lang", "fr").Label == "Language", "settings: texts in two languages, English as fallback");
+    Ok(Get("cable_values.ShelfLaneWidth") is { NotAllowed: "40", Current: 25.0 }, "settings: names a value above the maximum");
+    foreach (var bad1 in new[] { """{"cable_values.ShelfLaneWidth":25.1}""", """{"cable_values.ShelfLaneWidth":22.55}""", """{"cable_values.ShelfLaneWidth":"25"}""", """{"lang":"fr"}""", """{"stacking":1}""", """{"up":"NOKEY"}""", """{"dev":true}""" })
+        Ok(Save(bad1) != "" && File.ReadAllText(conf) == shipped, "settings: refuses " + bad1);
+    Ok(Save("""{"cable_values.ShelfLaneWidth":22.3,"lang":"de","stacking":true,"up":"PAGE_UP"}""") == "" &&
+        File.ReadAllText(conf) == shipped.Replace("40", "22.3").Replace("\"auto\"", "\"de\""), "settings: saves and keeps comments, order and other values");
+    Ok(Save("""{"up":"F6"}""") == "" && Get("up").Current.Equals("F6") && File.ReadAllText(conf).Contains("// keep me"), "settings: adds a missing value");
+    File.Delete(conf);
+    Ok(Save("""{"cable_values.ShelfLaneWidth":21}""") == "" && Get("cable_values.ShelfLaneWidth").Current.Equals(21.0), "settings: creates config.json");
+    File.WriteAllText(conf, "{ oops");
+    Ok(Throws(() => mods.Settings("SetMod", "en")).Contains("config.json") && Save("""{"stacking":false}""") != "" && File.ReadAllText(conf) == "{ oops", "settings: leaves a broken config.json alone");
+    File.WriteAllText(conf, shipped); running = true;
+    Ok(Save("""{"stacking":false}""").StartsWith("Close") && File.ReadAllText(conf) == shipped, "settings: refuses while the game runs");
+    running = false;
+    Manifest("\"x\"");
+    Ok(!mods.Get("SetMod").HasSettings && mods.Get("SetMod").Problem == "", "settings: a wrong list does not break the mod");
+    Directory.Delete(sdir, true);
+
     // Repair and removal
     File.Delete(game.ModKit + @"\Scripts\main.lua");
     File.Delete(game.Win64 + @"\dwmapi.dll");

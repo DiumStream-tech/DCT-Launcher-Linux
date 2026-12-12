@@ -55,7 +55,7 @@ sealed class Bridge
 
             object? result = null;
             await _one.WaitAsync();
-            var changes = cmd is not ("state" or "log" or "find" or "check" or "open" or "play" or "dropZip");
+            var changes = cmd is not ("state" or "log" or "find" or "check" or "settings" or "open" or "play" or "dropZip");
             if (changes) Interlocked.Increment(ref _busy);
             try { result = await Task.Run(() => Run(cmd, A, m, files)); }
             finally { if (changes) Interlocked.Decrement(ref _busy); _one.Release(); }
@@ -74,6 +74,8 @@ sealed class Bridge
     }
 
     Game G => _game ?? throw new UserError("Choose your game folder first.");
+    // Mods may describe their settings in several languages. The launcher itself is in English.
+    static string Lang => System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
     ModFolder Mods => new(_env, G);
     Workshop Shop => new(_env, G, Mods);
 
@@ -102,6 +104,8 @@ sealed class Bridge
                 Mods.SetOn(a("mod"), true);
                 return saved != null;
             case "up": Mods.MoveUp(a("mod")); return null;
+            case "settings": return Mods.Settings(a("mod"), Lang);
+            case "saveSettings": Mods.SaveSettings(a("mod"), m.GetProperty("values"), Lang); return null;
             case "remove": Mods.Remove(a("mod")); return null;
             case "dropZip":
                 if (files.Count != 1 || !files[0].EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) throw new UserError("Drop one mod ZIP at a time.");
@@ -149,6 +153,7 @@ sealed class Bridge
         return new
         {
             version,
+            lang = Lang,
             game = g.Root,
             running = _env.IsGameRunning(),
             ue4ss = Installer.Ue4ssState(g),

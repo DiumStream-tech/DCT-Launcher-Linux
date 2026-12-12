@@ -100,6 +100,12 @@ ol div{flex:1;align-self:center} ol h2{font-size:20px} ol p{font-size:16px;color
 #drop[hidden]{display:none}
 dialog{width:min(560px,calc(100% - 40px));max-height:calc(100vh - 60px);padding:30px;border:1px solid var(--uv);border-radius:10px;background:var(--card2);color:var(--ink);overflow:auto}
 dialog.wide{width:min(1040px,calc(100% - 40px))}
+dialog.mid{width:min(700px,calc(100% - 40px))}
+.set{display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px;padding:14px 0;border-top:1px solid var(--line)}
+.set>div:first-child{flex:1 1 280px} .set label{display:inline;font-weight:700} .set p{margin:2px 0 0;color:var(--dim);font-size:15px} .set p.bad{color:var(--bad)}
+.set>select{width:230px}
+.num{display:flex;align-items:center;gap:10px;width:300px} .num input[type=range]{flex:1;accent-color:var(--uv)} .num input[type=text]{width:84px;text-align:right} .num span{color:var(--dim)}
+dialog p:empty{display:none}
 dialog::backdrop{background:rgba(19,18,23,.82)}
 dialog h2{font-size:26px;margin-bottom:14px}
 dialog p{margin-bottom:12px}
