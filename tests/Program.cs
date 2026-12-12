@@ -2,6 +2,8 @@
 // Usage: dotnet run --project tests [-- <dump folder to test the value search with>]
 using System.IO.Compression;
 using System.Net;
+using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
 using DctLauncher;
 
 var root = Directory.CreateTempSubdirectory("dct-launcher-test-").FullName;
@@ -18,6 +20,7 @@ string MakeZip(string name, params (string Path, string Text)[] files)
     return f;
 }
 
+static string Here([CallerFilePath] string file = "") => file;
 var running = false;
 var env = new Env { DataDir = root + @"\data", DocumentsDir = root + @"\docs", SavesDir = root + @"\saves", IsGameRunning = () => running };
 var lib = root + @"\lib";
@@ -213,6 +216,35 @@ try
     Manifest("\"x\"");
     Ok(!mods.Get("SetMod").HasSettings && mods.Get("SetMod").Problem == "", "settings: a wrong list does not break the mod");
     Directory.Delete(sdir, true);
+
+    // Language
+    var src = Path.Combine(Path.GetDirectoryName(Here())!, "..", "src");
+    var used = new HashSet<string>();
+    foreach (var f in Directory.EnumerateFiles(src, "*.*", SearchOption.AllDirectories).Where(f => (f.EndsWith(".cs") || f.EndsWith("app.js")) && !f.Contains(@"\obj\") && !f.Contains(@"\bin\")))
+        foreach (Match m in Regex.Matches(File.ReadAllText(f), """\b[tT]\("(?<t>(?:[^"\\\n]|\\.)*)"|\bF\(\$"(?<f>(?:\{(?:[^{}]|"[^"]*")*\}|[^"\\\n{}]|\\.)*)"\)|\bCreate\("(?<t>(?:[^"\\\n]|\\.)*)"\)"""))
+        {
+            var i = 0;
+            var text = m.Groups["f"].Success ? Regex.Replace(m.Groups["f"].Value, @"\{[^{}]*\}", _ => $"{{{i++}}}") : m.Groups["t"].Value;
+            used.Add(Regex.Unescape(text.Replace(@"\""", "\"")));
+        }
+    Ok(Lang.All.Count >= 2 && used.Count > 290, $"language: {used.Count} texts found in the code");
+    foreach (var code in Lang.All.Keys.Where(k => k != "en"))
+    {
+        Lang.Use(code);
+        var missing = used.Where(u => !Lang.Texts.ContainsKey(u)).Concat(Lang.Texts.Keys.Where(k => k != "_name" && !used.Contains(k))).ToList();
+        Ok(missing.Count == 0, $"language {code}: complete, nothing left over {string.Join(" | ", missing)}");
+        static string Slots(string x) => string.Join(",", Regex.Matches(x, @"\{\d\}").Select(m => m.Value).Distinct().Order());
+        Ok(Lang.Texts.All(t => Slots(t.Key) == Slots(t.Value) && t.Value.Trim() != ""), $"language {code}: every value has its place");
+    }
+    Lang.Save(env, "de");
+    Ok(Throws(() => mods.Get("Nope")) == "Dieser Mod ist nicht mehr installiert." && Throws(() => shop.Create("Lua one", "lua")).StartsWith("Einen Mod namens LuaOne"), "language: errors are translated");
+    Ok(Backups.ReasonText("Before allowing Cool") == "Bevor Cool erlaubt wurde" && Backups.ReasonText("My own words") == "My own words" && File.ReadAllText(Path.Combine(env.BackupsDir, first.Id, "reason.txt")).StartsWith("Before"), "language: backup reasons are stored in English");
+    Lang.Use("en"); Lang.Load(env);
+    Ok(Lang.Shown == "de" && Lang.Chosen == "de" && Lang.ForMods == "de", "language: the choice is remembered");
+    Lang.Save(env, "xx");
+    Ok(Lang.Chosen == "auto" && Lang.Shown == (Lang.All.ContainsKey(Lang.Windows) ? Lang.Windows : "en") && Lang.ForMods == Lang.Windows, "language: anything unknown follows Windows");
+    Lang.Save(env, "en");
+    Ok(Throws(() => mods.Get("Nope")) == "This mod is no longer installed.", "language: back to English");
 
     // Launcher updates
     string Exe(string tag, bool pre, string name = "DCT-Launcher.exe", string repo = "DCT-Launcher") => $$"""{"tag_name":"{{tag}}","prerelease":{{(pre ? "true" : "false")}},"draft":false,"name":"x","assets":[{"name":"{{name}}","size":7,"digest":"sha256:{{Convert.ToHexString(System.Security.Cryptography.SHA256.HashData("new exe"u8))}}","browser_download_url":"https://github.com/MajinBarx/{{repo}}/releases/download/{{tag}}/{{name}}"}]}""";

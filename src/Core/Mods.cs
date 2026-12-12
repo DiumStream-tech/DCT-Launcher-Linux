@@ -96,11 +96,11 @@ public sealed partial class ModFolder(Env env, Game game)
                 var m = doc.RootElement;
                 var id = m.Str("id") ?? folder;
                 var patches = HasPatches(dir);
-                var problem = !IdPattern().IsMatch(id) ? "The id in its mod.json is not valid."
-                    : found.Any(x => x.Mod.Id == id) ? "Another mod uses the same id."
-                    : m.TryGetProperty("enabled", out var en) && en.ValueKind == JsonValueKind.False ? "Turned off in its mod.json."
+                var problem = !IdPattern().IsMatch(id) ? T("The id in its mod.json is not valid.")
+                    : found.Any(x => x.Mod.Id == id) ? T("Another mod uses the same id.")
+                    : m.TryGetProperty("enabled", out var en) && en.ValueKind == JsonValueKind.False ? T("Turned off in its mod.json.")
                     : m.Str("min_modkit") is { } min && kit != "" && Util.CompareVersions(kit, min) < 0
-                        ? $"Needs DCT ModKit {min} or newer." : "";
+                        ? F($"Needs DCT ModKit {min} or newer.") : "";
                 var requires = m.TryGetProperty("requires", out var rq) && rq.ValueKind == JsonValueKind.Object
                     ? rq.EnumerateObject().Select(p => p.Name).ToList() : [];
                 found.Add((new Mod(id, folder, m.Str("name") ?? id, m.Str("description") ?? "", m.Str("version") ?? "0.0.0",
@@ -110,12 +110,12 @@ public sealed partial class ModFolder(Env env, Game game)
             }
             catch (Exception e) when (e is JsonException or IOException or InvalidOperationException)
             {
-                found.Add((new Mod(folder, folder, folder, "", "", "", false, false, false, false, "Its mod.json can't be read.", true), []));
+                found.Add((new Mod(folder, folder, folder, "", "", "", false, false, false, false, T("Its mod.json can't be read."), true), []));
             }
         }
         var on = found.Where(x => x.Mod.On).Select(x => x.Mod.Id).ToHashSet();
         return [.. found.Select(x => x.Mod.On && x.Requires.FirstOrDefault(r => !on.Contains(r)) is { } r
-                ? x.Mod with { Problem = $"Needs the mod {r}, which is missing or off." } : x.Mod)
+                ? x.Mod with { Problem = F($"Needs the mod {r}, which is missing or off.") } : x.Mod)
             .OrderBy(m => order.IndexOf(m.Id) is var i && i < 0 ? int.MaxValue : i)
             .ThenBy(m => m.Id.ToLowerInvariant(), StringComparer.Ordinal)];
     }
@@ -126,7 +126,7 @@ public sealed partial class ModFolder(Env env, Game game)
     HashSet<string> Approved() => !File.Exists(ApprovalFile) ? [] :
         [.. File.ReadAllLines(ApprovalFile).Select(l => l.Trim()).Where(l => l != "" && l[0] != '#')];
 
-    public Mod Get(string id) => List().FirstOrDefault(m => m.Id == id) ?? throw new UserError("This mod is no longer installed.");
+    public Mod Get(string id) => List().FirstOrDefault(m => m.Id == id) ?? throw new UserError(T("This mod is no longer installed."));
     public string DirOf(Mod m) => Path.Combine(game.Mods, m.Folder);
 
     // Changing --------------------------------------------------------------------
@@ -136,8 +136,8 @@ public sealed partial class ModFolder(Env env, Game game)
     {
         env.RequireGameClosed();
         var m = Get(id);
-        if (on && m.Blocked) throw new UserError($"{m.Name} can't be turned on. {m.Problem}");
-        if (on && m.ChangesCode && !m.Approved) throw new UserError($"{m.Name} needs your permission first.");
+        if (on && m.Blocked) throw new UserError(F($"{m.Name} can't be turned on. {m.Problem}"));
+        if (on && m.ChangesCode && !m.Approved) throw new UserError(F($"{m.Name} needs your permission first."));
         var order = new LoadOrder(game.Mods);
         order.Set(id, on);
         order.Save();
@@ -219,25 +219,25 @@ public sealed partial class ModFolder(Env env, Game game)
             var m = doc.RootElement;
             var folder = prefix == "" ? "" : prefix.TrimEnd('/').Split('/')[^1];
             var id = m.Str("id") ?? folder;
-            if (!IdPattern().IsMatch(id)) throw new UserError("This mod has no valid id in its mod.json.");
+            if (!IdPattern().IsMatch(id)) throw new UserError(T("This mod has no valid id in its mod.json."));
             var files = zip.Entries.Where(e => e.Name != "" && e.FullName.StartsWith(prefix, StringComparison.Ordinal))
                 .Select(e => e.FullName[prefix.Length..]).ToList();
             var old = List().FirstOrDefault(x => x.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
             return new ModZip(id, m.Str("name") ?? id, m.Str("version") ?? "0.0.0", m.Str("author") ?? "",
                 files.Any(f => f.StartsWith("patches/", StringComparison.OrdinalIgnoreCase)),
-                files.Any(f => f.EndsWith(".lua", StringComparison.OrdinalIgnoreCase)), old == null ? "" : old.Version == "" ? "unknown" : old.Version);
+                files.Any(f => f.EndsWith(".lua", StringComparison.OrdinalIgnoreCase)), old == null ? "" : old.Version == "" ? T("unknown") : old.Version);
         }
         catch (Exception e) when (e is InvalidDataException or JsonException or IOException)
         {
-            throw new UserError("This file is not a readable mod ZIP.");
+            throw new UserError(T("This file is not a readable mod ZIP."));
         }
     }
 
     static (string Prefix, ZipArchiveEntry Manifest) FindMod(ZipArchive zip)
     {
         var found = zip.Entries.Where(e => e.Name == "mod.json" && e.FullName.Count(c => c == '/') <= 2).ToList();
-        if (found.Count == 0) throw new UserError("This ZIP has no mod.json, so it is not a DCT ModKit mod.");
-        if (found.Count > 1) throw new UserError("This ZIP contains several mods. Install them one at a time.");
+        if (found.Count == 0) throw new UserError(T("This ZIP has no mod.json, so it is not a DCT ModKit mod."));
+        if (found.Count > 1) throw new UserError(T("This ZIP contains several mods. Install them one at a time."));
         return (found[0].FullName[..^"mod.json".Length], found[0]);
     }
 
@@ -248,11 +248,11 @@ public sealed partial class ModFolder(Env env, Game game)
         env.RequireGameClosed();
         var info = Inspect(zipFile);
         if (expectedId != null && info.Id != expectedId)
-            throw new UserError($"This download contains the mod {info.Id} instead of {expectedId}. Nothing was installed.");
+            throw new UserError(F($"This download contains the mod {info.Id} instead of {expectedId}. Nothing was installed."));
         var old = List().FirstOrDefault(m => m.Id.Equals(info.Id, StringComparison.OrdinalIgnoreCase));
         var target = Path.Combine(game.Mods, old?.Folder ?? info.Id);
         if (old == null && Directory.Exists(target))
-            throw new UserError($"The folder DCTMods\\{info.Id} already exists but holds something else. Nothing was changed.");
+            throw new UserError(F($"The folder DCTMods\\{info.Id} already exists but holds something else. Nothing was changed."));
         Directory.CreateDirectory(game.Mods);
         var staging = Util.UniqueDir(game.Mods, "_new-" + info.Id);
         try
@@ -263,7 +263,7 @@ public sealed partial class ModFolder(Env env, Game game)
                 long total = 0;
                 foreach (var e in zip.Entries.Where(e => e.Name != "" && e.FullName.StartsWith(prefix, StringComparison.Ordinal)))
                 {
-                    if ((total += e.Length) > MaxUnpacked) throw new UserError("This mod is unusually large and was not installed.");
+                    if ((total += e.Length) > MaxUnpacked) throw new UserError(T("This mod is unusually large and was not installed."));
                     var file = Installer.SafePath(staging, e.FullName[prefix.Length..]);
                     Directory.CreateDirectory(Path.GetDirectoryName(file)!);
                     e.ExtractToFile(file);
@@ -277,7 +277,7 @@ public sealed partial class ModFolder(Env env, Game game)
             }
             Util.SwapDir(staging, target);
         }
-        catch (InvalidDataException) { throw new UserError("This ZIP is damaged. Nothing was installed."); }
+        catch (InvalidDataException) { throw new UserError(T("This ZIP is damaged. Nothing was installed.")); }
         finally { if (Directory.Exists(staging)) Directory.Delete(staging, true); }
 
         // New game code needs a new permission.

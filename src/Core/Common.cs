@@ -34,7 +34,7 @@ public sealed class Env
 
     public void RequireGameClosed()
     {
-        if (IsGameRunning()) throw new UserError("Close DataCenter Tycoon first. Nothing was changed.");
+        if (IsGameRunning()) throw new UserError(T("Close DataCenter Tycoon first. Nothing was changed."));
     }
 }
 

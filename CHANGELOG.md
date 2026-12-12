@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0 (pre-release)
+
+- New **Settings** tab: language, game folder, backup folder and a button that checks for launcher updates
+- The launcher is available in German, including error messages and Windows dialogs. It starts in the language of Windows, and you can choose another one
+- Mod settings use the same language, if the mod has texts in it
+
 ## 0.4.0 (pre-release)
 
 - The launcher tells you when a new version is available. **Update launcher** downloads it, checks the checksum, replaces the old file and starts again. Nothing is updated without your click

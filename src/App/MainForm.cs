@@ -33,7 +33,7 @@ sealed class MainForm : Form
             try { await Start(); }
             catch (Exception e)
             {
-                MessageBox.Show(this, "The window could not be opened.\n\n" + e.Message, "DCT Launcher", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(this, T("The window could not be opened.") + "\n\n" + e.Message, "DCT Launcher", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 Close();
             }
         };
@@ -41,7 +41,7 @@ sealed class MainForm : Form
         {
             if (!_bridge.Busy || e.CloseReason != CloseReason.UserClosing) return;
             e.Cancel = true;
-            Send(new { ev = "say", text = "Please wait until this is finished.", bad = false });
+            Send(new { ev = "say", text = T("Please wait until this is finished."), bad = false });
         };
     }
 

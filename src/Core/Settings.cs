@@ -42,7 +42,7 @@ public static class ModSettings
     {
         var list = new List<Setting>();
         if (manifest.ValueKind != JsonValueKind.Object || !manifest.TryGetProperty("settings", out var all)) return list;
-        if (all.ValueKind != JsonValueKind.Array) { issues?.Add("mod.json: \"settings\" must be a list."); return list; }
+        if (all.ValueKind != JsonValueKind.Array) { issues?.Add(T("mod.json: \"settings\" must be a list.")); return list; }
         var i = 0;
         foreach (var e in all.EnumerateArray())
         {
@@ -51,11 +51,11 @@ public static class ModSettings
             {
                 var s = One(e, lang);
                 if (list.Any(o => o.Key == s.Key || o.Key.StartsWith(s.Key + ".") || s.Key.StartsWith(o.Key + ".")))
-                    throw new UserError($"\"{s.Key}\" clashes with another setting.");
-                if (list.Count == MaxSettings) throw new UserError($"Only {MaxSettings} settings are shown.");
+                    throw new UserError(F($"\"{s.Key}\" clashes with another setting."));
+                if (list.Count == MaxSettings) throw new UserError(F($"Only {MaxSettings} settings are shown."));
                 list.Add(s);
             }
-            catch (UserError x) { issues?.Add($"mod.json, setting {i}: {x.Message}"); }
+            catch (UserError x) { issues?.Add(F($"mod.json, setting {i}: {x.Message}")); }
         }
         return list;
     }
@@ -63,18 +63,18 @@ public static class ModSettings
     static Setting One(JsonElement e, string lang)
     {
         var key = e.Str("key") ?? "";
-        if (!Regex.IsMatch(key, @"^[A-Za-z_]\w*(\.[A-Za-z_]\w*){0,2}\z", RegexOptions.ECMAScript)) throw new UserError("\"key\" is missing or not valid.");
+        if (!Regex.IsMatch(key, @"^[A-Za-z_]\w*(\.[A-Za-z_]\w*){0,2}\z", RegexOptions.ECMAScript)) throw new UserError(T("\"key\" is missing or not valid."));
         var type = e.Str("type") ?? "";
         double? Number(string name) => !e.TryGetProperty(name, out var v) ? null
-            : v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out var n) && double.IsFinite(n) ? n : throw new UserError($"{key}: \"{name}\" must be a number.");
+            : v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out var n) && double.IsFinite(n) ? n : throw new UserError(F($"{key}: \"{name}\" must be a number."));
         var (min, max, step) = type == "number" ? (Number("min"), Number("max"), Number("step")) : (null, null, null);
         var options = new List<Choice>();
         switch (type)
         {
             case "bool": break;
             case "number":
-                if (min == null || max == null || min >= max) throw new UserError($"{key}: a number needs \"min\" and \"max\".");
-                if (step <= 0) throw new UserError($"{key}: \"step\" must be greater than 0.");
+                if (min == null || max == null || min >= max) throw new UserError(F($"{key}: a number needs \"min\" and \"max\"."));
+                if (step <= 0) throw new UserError(F($"{key}: \"step\" must be greater than 0."));
                 break;
             case "key": options = [.. Keys.Select(k => new Choice(k, KeyName(k)))]; break;
             case "choice":
@@ -82,18 +82,18 @@ public static class ModSettings
                     foreach (var o in list.EnumerateArray().Take(MaxOptions))
                     {
                         var value = Scalar(o.ValueKind == JsonValueKind.Object && o.TryGetProperty("value", out var v) ? v : o)
-                            ?? throw new UserError($"{key}: every option needs a value.");
+                            ?? throw new UserError(F($"{key}: every option needs a value."));
                         var label = o.ValueKind == JsonValueKind.Object ? Text(o, "label", lang, 80) : "";
                         options.Add(new Choice(value, label == "" ? Show(value) : label));
                     }
-                if (options.Count < 2) throw new UserError($"{key}: a choice needs at least two \"options\".");
+                if (options.Count < 2) throw new UserError(F($"{key}: a choice needs at least two \"options\"."));
                 break;
-            default: throw new UserError($"{key}: \"type\" must be bool, number, choice or key.");
+            default: throw new UserError(F($"{key}: \"type\" must be bool, number, choice or key."));
         }
         var name = Text(e, "label", lang, 80);
         var s = new Setting(key, type, name == "" ? key : name, Text(e, "help", lang, 400), "", min, max, step, Text(e, "unit", lang, 12), options);
         var def = (e.TryGetProperty("default", out var d) ? s.Accept(d) : null)
-            ?? throw new UserError($"{key}: \"default\" is missing or not an allowed value.");
+            ?? throw new UserError(F($"{key}: \"default\" is missing or not an allowed value."));
         return s with { Default = def, Current = def };
     }
 
@@ -141,11 +141,11 @@ public static class ModSettings
             var doc = JsonDocument.Parse(File.ReadAllText(file), Util.Lax);
             if (doc.RootElement.ValueKind == JsonValueKind.Object) return doc;
             doc.Dispose();
-            throw new UserError("The config.json of this mod is not valid. Fix it, or delete it to use the default values.");
+            throw new UserError(T("The config.json of this mod is not valid. Fix it, or delete it to use the default values."));
         }
         catch (JsonException e)
         {
-            throw new UserError($"The config.json of this mod has a mistake near line {e.LineNumber + 1}. Fix it, or delete it to use the default values.");
+            throw new UserError(F($"The config.json of this mod has a mistake near line {e.LineNumber + 1}. Fix it, or delete it to use the default values."));
         }
     }
 
@@ -159,8 +159,8 @@ public static class ModSettings
         var wanted = now.ToDictionary(s => s.Key, s => s.Current);
         foreach (var p in values.EnumerateObject())
         {
-            var s = now.FirstOrDefault(x => x.Key == p.Name) ?? throw new UserError("This mod has no setting called " + p.Name + ".");
-            wanted[s.Key] = s.Accept(p.Value) ?? throw new UserError($"{s.Label}: this value is not allowed. Nothing was saved.");
+            var s = now.FirstOrDefault(x => x.Key == p.Name) ?? throw new UserError(F($"This mod has no setting called {p.Name}."));
+            wanted[s.Key] = s.Accept(p.Value) ?? throw new UserError(F($"{s.Label}: this value is not allowed. Nothing was saved."));
         }
         var text = File.Exists(configFile) ? File.ReadAllText(configFile) : "{}";
         var before = text;
@@ -188,7 +188,7 @@ public static class ModSettings
     {
         string[] digits = ["ZERO", "ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT", "NINE"];
         if (Array.IndexOf(digits, k) is var d and >= 0) return d.ToString();
-        if (k.StartsWith("NUM_")) return "Numpad " + Array.IndexOf(digits, k[4..]);
+        if (k.StartsWith("NUM_")) return T("Numpad") + " " + Array.IndexOf(digits, k[4..]);
         if (k.Length <= 3 && k is not ("INS" or "DEL" or "END")) return k;
         return string.Join(' ', k.Split('_').Select(w => w[0] + w[1..].ToLowerInvariant()));
     }

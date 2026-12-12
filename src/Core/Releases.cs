@@ -48,6 +48,9 @@ public sealed class Releases
         "https://github.com/UE4SS-RE/RE-UE4SS/releases/tag/v4.0.0");
     public const string Ue4ssDllSha = "3843d81a8280096b0de3c750eebf15507e374c250dc551cbf07e7be7acc1e2ba";
 
+    /// <summary>True if the last request failed and an older list is used instead.</summary>
+    public bool Failed(Source s) => _failed.ContainsKey(s.Repo);
+
     // The approved community repos. Adding one there needs no new launcher version.
     const string SourceList = "https://raw.githubusercontent.com/MajinBarx/DCT-Mods/main/sources.json";
     const long MaxDownload = 64 * 1024 * 1024, MaxLauncher = 256 * 1024 * 1024;
@@ -94,7 +97,7 @@ public sealed class Releases
         var missing = new List<string>();
         List<Source> sources = [];
         try { sources = await Sources(refresh); }
-        catch (UserError) { missing.Add("the community"); }
+        catch (UserError) { missing.Add(T("the community")); }
 
         var found = await Task.WhenAll(sources.Select(async s =>
         {
@@ -114,7 +117,7 @@ public sealed class Releases
         if (_sourcesFile == null)
             return Source.ParseList(await Fetch("sources", SourceList, j => Source.ParseList(j), refresh, false, "[]"));
         try { return Source.ParseList(File.ReadAllText(_sourcesFile)); }
-        catch (Exception e) when (e is IOException or JsonException) { throw new UserError("The local sources.json can't be read. " + e.Message); }
+        catch (Exception e) when (e is IOException or JsonException) { throw new UserError(F($"The local sources.json can't be read. {e.Message}")); }
     }
 
     Task<string> Fetch(Source s, bool refresh, bool paused = false) =>
@@ -125,7 +128,7 @@ public sealed class Releases
         var file = Path.Combine(_cache, name + ".json");
         var fresh = File.Exists(file) && DateTime.UtcNow - File.GetLastWriteTimeUtc(file) < TimeSpan.FromMinutes(15);
         if (fresh && !refresh) return File.ReadAllText(file);
-        if (paused && !refresh) return File.Exists(file) ? File.ReadAllText(file) : throw new UserError("Not asked again yet.");
+        if (paused && !refresh) return File.Exists(file) ? File.ReadAllText(file) : throw new UserError(T("Not asked again yet."));
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
@@ -141,7 +144,7 @@ public sealed class Releases
         {
             _failed[name.Replace('~', '/')] = DateTime.UtcNow;
             if (File.Exists(file)) return File.ReadAllText(file);
-            throw new UserError("GitHub can't be reached right now. Check your connection and try again.");
+            throw new UserError(T("GitHub can't be reached right now. Check your connection and try again."));
         }
     }
 
@@ -197,18 +200,18 @@ public sealed class Releases
                 int n;
                 while ((n = await src.ReadAsync(buf)) > 0)
                 {
-                    if ((total += n) > (r.Id == LauncherId ? MaxLauncher : MaxDownload)) throw new UserError($"The download of {r.Title} is larger than expected and was stopped.");
+                    if ((total += n) > (r.Id == LauncherId ? MaxLauncher : MaxDownload)) throw new UserError(F($"The download of {r.Title} is larger than expected and was stopped."));
                     await dst.WriteAsync(buf.AsMemory(0, n));
                 }
             }
             if (Util.Sha256(tmp) != r.Sha256)
-                throw new UserError($"The download of {r.Title} is damaged or was changed. Nothing was installed. Try again.");
+                throw new UserError(F($"The download of {r.Title} is damaged or was changed. Nothing was installed. Try again."));
             File.Move(tmp, file, true);
             return file;
         }
         catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException)
         {
-            throw new UserError($"{r.Title} could not be downloaded. Check your connection and try again.");
+            throw new UserError(F($"{r.Title} could not be downloaded. Check your connection and try again."));
         }
         finally { if (File.Exists(tmp)) File.Delete(tmp); }
     }

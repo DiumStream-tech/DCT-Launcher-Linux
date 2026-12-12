@@ -22,17 +22,17 @@ public sealed class Workshop(Env env, Game game, ModFolder mods)
     {
         name = name.Trim();
         var id = IdFrom(name);
-        if (id == "") throw new UserError("Enter a name with at least one letter or number.");
-        if (id.Length > 60) throw new UserError("Use a shorter name.");
+        if (id == "") throw new UserError(T("Enter a name with at least one letter or number."));
+        if (id.Length > 60) throw new UserError(T("Use a shorter name."));
         var dir = Path.Combine(game.Mods, id);
         if (Directory.Exists(dir) || mods.List().Any(m => m.Id.Equals(id, StringComparison.OrdinalIgnoreCase)))
-            throw new UserError($"A mod called {id} already exists. Choose another name.");
+            throw new UserError(F($"A mod called {id} already exists. Choose another name."));
         var (file, text) = kind switch
         {
             "values" => (Path.Combine("tweaks", "values.json"), TweakTemplate),
             "lua" => ("main.lua", LuaTemplate),
             "patch" => (Path.Combine("patches", "patch.json"), PatchTemplate),
-            _ => throw new UserError("Choose what the mod should do."),
+            _ => throw new UserError(T("Choose what the mod should do.")),
         };
         var manifest = JsonSerializer.Serialize(new Dictionary<string, object>
         {
@@ -106,7 +106,7 @@ public sealed class Workshop(Env env, Game game, ModFolder mods)
 
     public List<Value> Find(string query, int max = 100)
     {
-        if (!HasDump) throw new UserError("There is no value list yet. Start the game, press Ctrl+F8 and come back.");
+        if (!HasDump) throw new UserError(T("There is no value list yet. Start the game, press Ctrl+F8 and come back."));
         var words = query.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var result = new List<Value>();
         foreach (var f in DumpFiles)
@@ -157,8 +157,8 @@ public sealed class Workshop(Env env, Game game, ModFolder mods)
         var dir = mods.DirOf(mod);
         var issues = new List<string>();
         if (mod.Problem != "") issues.Add("mod.json: " + mod.Problem);
-        if (mod.Description == "") issues.Add("mod.json: The description is empty.");
-        if (mod.Author == "") issues.Add("mod.json: The author is empty.");
+        if (mod.Description == "") issues.Add(T("mod.json: The description is empty."));
+        if (mod.Author == "") issues.Add(T("mod.json: The author is empty."));
         if (File.Exists(Path.Combine(dir, "mod.json")) && !mod.Blocked)
         {
             using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, "mod.json")), Util.Lax);
@@ -169,7 +169,7 @@ public sealed class Workshop(Env env, Game game, ModFolder mods)
         foreach (var file in tweaks) Read(file, "tweaks", issues, (t, at) => CheckTweak(t, at, issues, targets));
         foreach (var file in patches) Read(file, "patches", issues, (p, at) => CheckPatch(p, at, issues));
         if (tweaks.Length + patches.Length == 0 && !mod.HasScript)
-            issues.Add("The mod does nothing yet. Add tweaks, patches or a main.lua.");
+            issues.Add(T("The mod does nothing yet. Add tweaks, patches or a main.lua."));
         return issues;
     }
 
@@ -184,13 +184,13 @@ public sealed class Workshop(Env env, Game game, ModFolder mods)
             using var doc = JsonDocument.Parse(File.ReadAllText(file), Util.Lax);
             if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty(list, out var items) || items.ValueKind != JsonValueKind.Array)
             {
-                issues.Add($"{name}: The list \"{list}\" is missing.");
+                issues.Add(F($"{name}: The list \"{list}\" is missing."));
                 return;
             }
             var i = 0;
-            foreach (var item in items.EnumerateArray()) each(item, $"{name}, entry {++i}");
+            foreach (var item in items.EnumerateArray()) each(item, F($"{name}, entry {++i}"));
         }
-        catch (JsonException e) { issues.Add($"{name}: Not valid JSON near line {e.LineNumber + 1}."); }
+        catch (JsonException e) { issues.Add(F($"{name}: Not valid JSON near line {e.LineNumber + 1}.")); }
     }
 
     Dictionary<string, HashSet<string>> DumpTargets()
@@ -210,17 +210,17 @@ public sealed class Workshop(Env env, Game game, ModFolder mods)
         var target = t.Str("target");
         if (target == null || !Regex.IsMatch(target, "^(settings|asset|all):.+"))
         {
-            issues.Add($"{at}: \"target\" must start with settings:, asset: or all:.");
+            issues.Add(F($"{at}: \"target\" must start with settings:, asset: or all:."));
             return;
         }
         var ops = new[] { "set", "mul", "add", "clamp" }.Where(o => t.TryGetProperty(o, out var v) && v.ValueKind == JsonValueKind.Object).ToList();
-        if (ops.Count == 0) { issues.Add($"{at}: No set, mul, add or clamp."); return; }
+        if (ops.Count == 0) { issues.Add(F($"{at}: No set, mul, add or clamp.")); return; }
         if (targets == null || target.StartsWith("all:")) return; // placed objects are not in the value list
         var pattern = new Regex("^" + Regex.Escape(target).Replace(@"\*", ".*") + "$", RegexOptions.IgnoreCase);
         var hits = targets.Where(x => pattern.IsMatch(x.Key)).ToList();
-        if (hits.Count == 0) { issues.Add($"{at}: {target} is not in your value list."); return; }
+        if (hits.Count == 0) { issues.Add(F($"{at}: {target} is not in your value list.")); return; }
         foreach (var prop in ops.SelectMany(o => t.GetProperty(o).EnumerateObject()).Select(p => Regex.Split(p.Name, @"[.\[]")[0]).Distinct())
-            if (!hits.Any(h => h.Value.Contains(prop))) issues.Add($"{at}: {target} has no value called {prop}.");
+            if (!hits.Any(h => h.Value.Contains(prop))) issues.Add(F($"{at}: {target} has no value called {prop}."));
     }
 
     static void CheckPatch(JsonElement p, string at, List<string> issues)
@@ -228,15 +228,15 @@ public sealed class Workshop(Env env, Game game, ModFolder mods)
         string[] Bytes(string n) => (p.Str(n) ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         static bool Hex(string b) => Regex.IsMatch(b, "^[0-9A-Fa-f]{2}$");
         var (find, expect, replace) = (Bytes("find"), Bytes("expect"), Bytes("replace"));
-        if (find.Length == 0 || expect.Length == 0 || replace.Length == 0) { issues.Add($"{at}: find, expect and replace are all needed."); return; }
-        if (!find.All(b => b == "??" || Hex(b)) || !expect.All(Hex) || !replace.All(Hex)) { issues.Add($"{at}: Bytes must be written like \"74 3A\"."); return; }
-        if (find.Count(Hex) < 6) issues.Add($"{at}: find needs at least 6 fixed bytes.");
-        if (expect.Length != replace.Length) issues.Add($"{at}: expect and replace must have the same length.");
-        if (replace.Length > 64) issues.Add($"{at}: replace can have at most 64 bytes.");
+        if (find.Length == 0 || expect.Length == 0 || replace.Length == 0) { issues.Add(F($"{at}: find, expect and replace are all needed.")); return; }
+        if (!find.All(b => b == "??" || Hex(b)) || !expect.All(Hex) || !replace.All(Hex)) { issues.Add(F($"{at}: Bytes must be written like \"74 3A\".")); return; }
+        if (find.Count(Hex) < 6) issues.Add(F($"{at}: find needs at least 6 fixed bytes."));
+        if (expect.Length != replace.Length) issues.Add(F($"{at}: expect and replace must have the same length."));
+        if (replace.Length > 64) issues.Add(F($"{at}: replace can have at most 64 bytes."));
         var offset = p.TryGetProperty("offset", out var o) && o.ValueKind == JsonValueKind.Number && o.TryGetInt32(out var n) ? n : 0;
-        if (offset < 0 || offset + expect.Length > find.Length) issues.Add($"{at}: expect must lie inside find.");
+        if (offset < 0 || offset + expect.Length > find.Length) issues.Add(F($"{at}: expect must lie inside find."));
         else if (expect.Where((b, i) => find[offset + i] != "??" && !find[offset + i].Equals(b, StringComparison.OrdinalIgnoreCase)).Any())
-            issues.Add($"{at}: expect does not match find at this offset.");
+            issues.Add(F($"{at}: expect does not match find at this offset."));
     }
 
     // Sharing and log ------------------------------------------------------------------

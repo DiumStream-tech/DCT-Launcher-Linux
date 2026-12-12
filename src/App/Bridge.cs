@@ -51,7 +51,7 @@ sealed class Bridge
             if (cmd == "chooseFolder") { ChooseFolder(); _send(new { id, ok = true }); return; }
             if (cmd == "pickZip")
             {
-                using var d = new OpenFileDialog { Title = "Choose a mod ZIP", Filter = "Mod ZIP (*.zip)|*.zip" };
+                using var d = new OpenFileDialog { Title = T("Choose a mod ZIP"), Filter = "Mod ZIP (*.zip)|*.zip" };
                 if (d.ShowDialog(_window) != DialogResult.OK) { _send(new { id, ok = true }); return; }
                 files = [d.FileName];
                 cmd = "dropZip";
@@ -60,7 +60,7 @@ sealed class Bridge
 
             object? result = null;
             await _one.WaitAsync();
-            var changes = cmd is not ("state" or "log" or "find" or "check" or "settings" or "open" or "play" or "dropZip");
+            var changes = cmd is not ("state" or "texts" or "checkLauncher" or "log" or "find" or "check" or "settings" or "open" or "play" or "dropZip");
             if (changes) Interlocked.Increment(ref _busy);
             try { result = await Task.Run(() => Run(cmd, A, m, files)); }
             finally { if (changes) Interlocked.Decrement(ref _busy); _one.Release(); }
@@ -71,16 +71,14 @@ sealed class Bridge
             _send(new { id, ok = false, error = e switch
             {
                 UserError => e.Message,
-                UnauthorizedAccessException => "Windows did not allow a change in this folder. Close programs that use it, or check its permissions.",
-                IOException => "A file could not be read or changed: " + e.Message,
-                _ => "Something unexpected went wrong: " + e.Message,
+                UnauthorizedAccessException => T("Windows did not allow a change in this folder. Close programs that use it, or check its permissions."),
+                IOException => F($"A file could not be read or changed: {e.Message}"),
+                _ => F($"Something unexpected went wrong: {e.Message}"),
             } });
         }
     }
 
-    Game G => _game ?? throw new UserError("Choose your game folder first.");
-    // Mods may describe their settings in several languages. The launcher itself is in English.
-    static string Lang => System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
+    Game G => _game ?? throw new UserError(T("Choose your game folder first."));
     ModFolder Mods => new(_env, G);
     Workshop Shop => new(_env, G, Mods);
 
@@ -89,13 +87,21 @@ sealed class Bridge
         switch (cmd)
         {
             case "state": return await State(m.TryGetProperty("refresh", out var r) && r.ValueKind == JsonValueKind.True);
+            case "texts": return Language();
+            case "language": Lang.Save(_env, a("to")); return Language();
             case "setup":
                 await _installer.Install(G, step => _send(new { ev = "step", step }));
                 return null;
             case "removeSupport": return _installer.Remove(G);
+            case "checkLauncher":
+            {
+                var newest = await _releases.Launcher(true);
+                if (_releases.Failed(Source.Launcher)) throw new UserError(T("GitHub can't be reached right now. Check your connection and try again."));
+                return newest != null && Util.CompareVersions(newest.Version, Application.ProductVersion) > 0 ? newest.Version : "";
+            }
             case "updateLauncher":
             {
-                var latest = await _releases.Launcher(false) ?? throw new UserError("The new version is no longer available on GitHub.");
+                var latest = await _releases.Launcher(false) ?? throw new UserError(T("The new version is no longer available on GitHub."));
                 Updater.Start(await _releases.Download(latest), _args);
                 _window.BeginInvoke(Application.Exit);
                 return null;
@@ -104,7 +110,7 @@ sealed class Bridge
 
             case "install":
             {
-                var release = (await _releases.Mods(false)).Mods.FirstOrDefault(x => x.Id == a("mod")) ?? throw new UserError("This mod is no longer available on GitHub.");
+                var release = (await _releases.Mods(false)).Mods.FirstOrDefault(x => x.Id == a("mod")) ?? throw new UserError(T("This mod is no longer available on GitHub."));
                 _env.RequireGameClosed();
                 return Mods.Install(await _releases.Download(release), release.Id);
             }
@@ -116,22 +122,22 @@ sealed class Bridge
                 Mods.SetOn(a("mod"), true);
                 return saved != null;
             case "up": Mods.MoveUp(a("mod")); return null;
-            case "settings": return Mods.Settings(a("mod"), Lang);
-            case "saveSettings": Mods.SaveSettings(a("mod"), m.GetProperty("values"), Lang); return null;
+            case "settings": return Mods.Settings(a("mod"), ForMods);
+            case "saveSettings": Mods.SaveSettings(a("mod"), m.GetProperty("values"), ForMods); return null;
             case "remove": Mods.Remove(a("mod")); return null;
             case "dropZip":
-                if (files.Count != 1 || !files[0].EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) throw new UserError("Drop one mod ZIP at a time.");
+                if (files.Count != 1 || !files[0].EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) throw new UserError(T("Drop one mod ZIP at a time."));
                 var info = Mods.Inspect(files[0]);
                 _zip = files[0];
                 return info;
             case "installZip":
             {
-                var zip = _zip ?? throw new UserError("Choose the ZIP again.");
+                var zip = _zip ?? throw new UserError(T("Choose the ZIP again."));
                 _zip = null;
                 return Mods.Install(zip);
             }
 
-            case "backup": return _backups.Create("Made by you") ?? throw new UserError("There are no saves to back up yet.");
+            case "backup": return _backups.Create("Made by you") ?? throw new UserError(T("There are no saves to back up yet."));
             case "restore": _backups.Restore(a("backup")); return null;
 
             case "create": return Shop.Create(a("name"), a("kind"));
@@ -140,13 +146,19 @@ sealed class Bridge
             case "log": return Shop.Log(m.GetProperty("onlyMods").GetBoolean());
             case "pack": var file = Shop.Pack(a("mod")); Reveal(file); return Path.GetFileName(file);
             case "open": await Open(a("what"), a("mod")); return null;
-            default: throw new UserError("Unknown command.");
+            default: throw new UserError(T("Unknown command."));
         }
     }
 
+    static object Language() => new
+    {
+        shown = Shown, chosen = Chosen, texts = Texts, names = All.Select(l => new { id = l.Key, name = l.Value }),
+        windows = All.GetValueOrDefault(Lang.Windows, All["en"]),
+    };
+
     async Task<object> State(bool refresh)
     {
-        var backups = _backups.List().Select(b => new { b.Id, time = b.Time, b.Reason, b.Files, b.Bytes }).ToList();
+        var backups = _backups.List().Select(b => new { b.Id, time = b.Time, reason = Backups.ReasonText(b.Reason), b.Files, b.Bytes }).ToList();
         var version = Application.ProductVersion;
         if (_game is not { } g || !Game.IsGame(g.Root))
             return new { version, game = (string?)null, backups, running = false };
@@ -171,7 +183,6 @@ sealed class Bridge
         return new
         {
             version,
-            lang = Lang,
             launcherUpdate = Util.CompareVersions(launcher, version) > 0 ? launcher : "",
             updated,
             game = g.Root,
@@ -184,16 +195,17 @@ sealed class Bridge
             missing = store.Missing,
             offline,
             backups,
+            documents = _env.DocumentsDir,
             hasDump = Shop.HasDump,
         };
     }
 
     void ChooseFolder()
     {
-        using var d = new FolderBrowserDialog { Description = "Choose the DataCenter Tycoon folder", UseDescriptionForTitle = true, InitialDirectory = _game?.Root ?? "" };
+        using var d = new FolderBrowserDialog { Description = T("Choose the DataCenter Tycoon folder"), UseDescriptionForTitle = true, InitialDirectory = _game?.Root ?? "" };
         if (d.ShowDialog(_window) != DialogResult.OK) return;
         if (!Game.IsGame(d.SelectedPath))
-            throw new UserError("DataCenter Tycoon is not in this folder. In Steam, right-click the game and choose Manage, then Browse local files.");
+            throw new UserError(T("DataCenter Tycoon is not in this folder. In Steam, right-click the game and choose Manage, then Browse local files."));
         _game = new Game(d.SelectedPath);
         Util.WriteText(SettingsFile, d.SelectedPath);
     }
@@ -204,6 +216,7 @@ sealed class Bridge
         {
             case "mods": Directory.CreateDirectory(G.Mods); Shell(G.Mods); break;
             case "mod": Shell(Mods.DirOf(Mods.Get(mod))); break;
+            case "documents": Directory.CreateDirectory(_env.DocumentsDir); Shell(_env.DocumentsDir); break;
             case "backups": Directory.CreateDirectory(_env.BackupsDir); Shell(_env.BackupsDir); break;
             case "removed": Directory.CreateDirectory(_env.RemovedDir); Shell(_env.RemovedDir); break;
             case "launcherPage": Shell("https://github.com/MajinBarx/DCT-Launcher/releases"); break;

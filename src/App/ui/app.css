@@ -30,7 +30,7 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 22px}
 header img{width:140px;height:80px;object-fit:cover}
 header h1{font-size:32px}
 nav{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}
-nav button{min-height:44px;padding:0 20px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--dim);font-style:italic;font-weight:800;font-stretch:125%;font-size:15px}
+nav button{min-height:44px;padding:0 16px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--dim);font-style:italic;font-weight:800;font-stretch:125%;font-size:15px}
 nav button:hover{color:var(--ink);border-color:var(--uv)}
 nav button[aria-current]{color:#fff;background:linear-gradient(160deg,var(--uv),var(--deep));border-color:var(--uv)}
 .play{display:flex;flex-wrap:wrap;align-items:center;gap:14px 30px;margin:16px 0 22px;padding:20px 24px;border:1px solid var(--uv);border-radius:10px;background:linear-gradient(100deg,#3a1d63,var(--card) 70%)}
@@ -104,6 +104,9 @@ dialog.mid{width:min(700px,calc(100% - 40px))}
 .set{display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px;padding:14px 0;border-top:1px solid var(--line)}
 .set>div:first-child{flex:1 1 280px} .set label{display:inline;font-weight:700} .set p{margin:2px 0 0;color:var(--dim);font-size:15px} .set p.bad{color:var(--bad)}
 .set>select{width:230px}
+.language{width:auto;max-width:100%}
+.prefs{max-width:860px;padding:8px 24px} .prefs .set{min-height:86px} .prefs .set:first-child{border-top:0} .prefs h2{font-size:19px} .prefs .set>select{width:260px}
+.setup .top{width:100%;justify-content:space-between}
 .num{display:flex;align-items:center;gap:10px;width:300px} .num input[type=range]{flex:1;accent-color:var(--uv)} .num input[type=text]{width:84px;text-align:right} .num span{color:var(--dim)}
 dialog p:empty{display:none}
 dialog::backdrop{background:rgba(19,18,23,.82)}

@@ -51,8 +51,8 @@ public sealed class Installer(Env env, Releases releases, Backups backups)
         var ue = Ue4ssState(g);
         if (ue.State == "other")
             throw new UserError(ue.Version == ""
-                ? "Another tool already uses dwmapi.dll in the game folder. Remove it first, then try again. Nothing was changed."
-                : $"UE4SS {ue.Version} is installed, but the DCT ModKit needs 4.0.0 or newer. Remove the old version first. Nothing was changed.");
+                ? T("Another tool already uses dwmapi.dll in the game folder. Remove it first, then try again. Nothing was changed.")
+                : F($"UE4SS {ue.Version} is installed, but the DCT ModKit needs 4.0.0 or newer. Remove the old version first. Nothing was changed."));
 
         step(0);
         backups.Create("Before installing mod support");
@@ -67,7 +67,7 @@ public sealed class Installer(Env env, Releases releases, Backups backups)
 
         step(2);
         var kit = await releases.ModKit(false)
-            ?? throw new UserError("No ModKit release was found on GitHub. Try again later.");
+            ?? throw new UserError(T("No ModKit release was found on GitHub. Try again later."));
         var installed = ModKitState(g);
         var kitZip = await releases.Download(kit);
         env.RequireGameClosed();
@@ -77,7 +77,7 @@ public sealed class Installer(Env env, Releases releases, Backups backups)
         EnableInModsTxt(g.ModsTxt);
 
         step(3);
-        if (Ue4ssState(g).State != "ok") throw new UserError("UE4SS is missing after the installation. An antivirus tool may have removed it.");
+        if (Ue4ssState(g).State != "ok") throw new UserError(T("UE4SS is missing after the installation. An antivirus tool may have removed it."));
         if (!keep) VerifyModKit(g, kitZip);
         step(4);
     }
@@ -122,7 +122,7 @@ public sealed class Installer(Env env, Releases releases, Backups backups)
                     Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                     e.ExtractToFile(target);
                 }
-            if (!File.Exists(Path.Combine(staging, "Scripts", "main.lua"))) throw new UserError("The ModKit download has an unexpected layout.");
+            if (!File.Exists(Path.Combine(staging, "Scripts", "main.lua"))) throw new UserError(T("The ModKit download has an unexpected layout."));
             Directory.CreateDirectory(g.LuaMods);
             Util.SwapDir(staging, g.ModKit);
         }
@@ -135,7 +135,7 @@ public sealed class Installer(Env env, Releases releases, Backups backups)
     {
         var full = Path.GetFullPath(Path.Combine(root, relative));
         if (!full.StartsWith(Path.GetFullPath(root) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-            throw new UserError("This ZIP contains unsafe file paths. Nothing was installed.");
+            throw new UserError(T("This ZIP contains unsafe file paths. Nothing was installed."));
         return full;
     }
 
@@ -165,7 +165,7 @@ public sealed class Installer(Env env, Releases releases, Backups backups)
         {
             var f = new FileInfo(Path.Combine(g.ModKit, e.FullName[KitPrefix.Length..]));
             if (!f.Exists || f.Length != e.Length)
-                throw new UserError($"{f.Name} is missing after the installation. An antivirus tool may have removed it.");
+                throw new UserError(F($"{f.Name} is missing after the installation. An antivirus tool may have removed it."));
         }
     }
 

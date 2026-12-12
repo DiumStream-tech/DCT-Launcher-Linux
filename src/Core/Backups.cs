@@ -28,6 +28,10 @@ public sealed class Backups(Env env)
         [.. Directory.EnumerateDirectories(env.BackupsDir).Select(Read).OfType<Backup>()
             .OrderByDescending(b => b.Time).ThenByDescending(b => b.Id, StringComparer.Ordinal)];
 
+    /// <summary>Reasons are stored in English and translated when they are shown.</summary>
+    public static string ReasonText(string reason) => reason.StartsWith("Before allowing ")
+        ? F($"Before allowing {reason["Before allowing ".Length..]}") : T(reason);
+
     static Backup? Read(string dir)
     {
         var id = Path.GetFileName(dir);
@@ -44,7 +48,7 @@ public sealed class Backups(Env env)
     public void Restore(string id)
     {
         env.RequireGameClosed();
-        if (List().All(b => b.Id != id)) throw new UserError("This backup no longer exists.");
+        if (List().All(b => b.Id != id)) throw new UserError(T("This backup no longer exists."));
         Create("Before restoring a backup");
         var source = Path.Combine(env.BackupsDir, id, "SaveGames");
         foreach (var f in Directory.EnumerateFiles(source, "*.sav", SearchOption.AllDirectories))

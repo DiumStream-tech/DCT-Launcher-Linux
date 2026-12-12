@@ -35,6 +35,14 @@ versions are not reviewed one by one. Mods can run their own code on your PC, so
 
 Want your mods in the launcher? See [how to add your repo](https://github.com/MajinBarx/DCT-Mods/blob/main/CONTRIBUTING.md).
 
+## Language
+
+The launcher speaks English and German. It starts in the language of Windows, and you can change that under **Settings**.
+Names and descriptions of community mods stay as their authors wrote them.
+
+To add a language, copy [de.json](src/Core/lang/de.json) to a file named after the language code, such as `fr.json`,
+and translate the right side. The tests report missing texts.
+
 ## Mod settings
 
 Mods can offer settings, such as the language or a key. If a mod has some, its card shows **Settings**.

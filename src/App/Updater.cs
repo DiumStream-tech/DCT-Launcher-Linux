@@ -22,7 +22,7 @@ static class Updater
     /// <summary>Starts the new exe and returns once it runs and waits for this one to close.</summary>
     public static void Start(string newExe, string[] args)
     {
-        var exe = Exe ?? throw new UserError("This build can't update itself.");
+        var exe = Exe ?? throw new UserError(T("This build can't update itself."));
         try
         {
             var probe = exe + ".new";
@@ -31,7 +31,7 @@ static class Updater
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            throw new UserError("The launcher can't change files in its own folder. Move it to another folder, or download the new version by hand.");
+            throw new UserError(T("The launcher can't change files in its own folder. Move it to another folder, or download the new version by hand."));
         }
 
         using var ready = new EventWaitHandle(false, EventResetMode.ManualReset, EventName(Environment.ProcessId));
@@ -48,7 +48,7 @@ static class Updater
         }
         catch (System.ComponentModel.Win32Exception) { }
         finally { p?.Dispose(); }
-        throw new UserError("The new version could not be started, maybe because of an antivirus tool. You still have your current version.");
+        throw new UserError(T("The new version could not be started, maybe because of an antivirus tool. You still have your current version."));
     }
 
     static Process Run(string exe, IEnumerable<string> args) =>
@@ -63,9 +63,9 @@ static class Updater
         Process? old = null;
         try { old = Process.GetProcessById(pid); } catch (ArgumentException) { }
         if (EventWaitHandle.TryOpenExisting(EventName(pid), out var ready)) using (ready) ready.Set();
-        var error = old == null || old.WaitForExit(30000) ? Replace(Environment.ProcessPath!, target) : "The old version did not close.";
+        var error = old == null || old.WaitForExit(30000) ? Replace(Environment.ProcessPath!, target) : T("The old version did not close.");
         if (error != null)
-            MessageBox.Show("The launcher could not be updated. You still have your current version.\n\n" + error, "DCT Launcher", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(T("The launcher could not be updated. You still have your current version.") + "\n\n" + error, "DCT Launcher", MessageBoxButtons.OK, MessageBoxIcon.Error);
         if (old is not { HasExited: false }) Run(target, error == null ? [.. rest, Done] : rest).Dispose();
         return true;
     }
@@ -76,7 +76,7 @@ static class Updater
         try
         {
             File.Copy(source, copy, true);
-            if (Util.Sha256(copy) != Util.Sha256(source)) throw new IOException("The copy is damaged.");
+            if (Util.Sha256(copy) != Util.Sha256(source)) throw new IOException(T("The copy is damaged."));
             // An antivirus tool may hold the old file for a moment.
             for (var left = 20; ; left--)
                 try { File.Move(copy, target, true); return null; }
