@@ -141,7 +141,7 @@ sealed class Bridge
         try
         {
             store = await _releases.Mods(refresh);
-            kitLatest = (await _releases.ModKit(refresh)).FirstOrDefault()?.Version ?? "";
+            kitLatest = (await _releases.ModKit(refresh))?.Version ?? "";
         }
         catch (UserError e) { offline = e.Message; }
 

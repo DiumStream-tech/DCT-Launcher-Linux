@@ -59,6 +59,13 @@ try
     var bad = new Releases(new Env { DataDir = root + @"\data2", DocumentsDir = env.DocumentsDir, SavesDir = env.SavesDir }, new Fake());
     Ok((await ThrowsAsync(async () => await bad.Download(Releases.Ue4ss))).Contains("damaged") && !Directory.EnumerateFiles(root + @"\data2\cache").Any(), "rejects a download with a wrong checksum");
 
+    // Pre-releases
+    static string Rel(string tag, bool pre) { var f = tag.StartsWith('v') ? "DCTModKit-" + tag : tag; return $$"""{"tag_name":"{{tag}}","prerelease":{{(pre ? "true" : "false")}},"assets":[{"name":"{{f}}.zip","size":1,"digest":"sha256:00","browser_download_url":"https://github.com/MajinBarx/x"}]}"""; }
+    Ok(Releases.Parse($"[{Rel("v0.3.0", true)},{Rel("v0.2.0", false)},{Rel("v0.1.0", false)}]", "DCTModKit").Single().Version == "0.2.0", "a newer pre-release is not offered");
+    Ok(Releases.Parse($"[{Rel("A-v1.0.0", false)},{Rel("A-v2.0.0", true)},{Rel("B-v0.1.0", true)},{Rel("B-v0.2.0", true)}]", null) is [{ Version: "1.0.0" }, { Version: "0.2.0", Experimental: true }], "a mod with only pre-releases stays available");
+    var preOnly = new Releases(new Env { DataDir = root + @"\data3", DocumentsDir = env.DocumentsDir, SavesDir = env.SavesDir }, new Fake($"[{Rel("v0.3.0", true)}]"));
+    Ok(await preOnly.ModKit(true) == null, "never installs a ModKit pre-release");
+
     // Mods from GitHub
     var store = await rel.Mods(false);
     Ok(new[] { "LongerCables", "FewerRepairs", "QuickHands", "LongReach", "BetterBots", "SameKindStacking" }.All(i => store.Any(r => r.Id == i)), "catalogue has all six mods");
@@ -98,6 +105,15 @@ try
     Ok(!mods.Get("LongerCables").On, "\"-Id\" wins like in the ModKit");
     mods.SetOn("LongerCables", true);
     Ok(File.ReadAllText(game.Mods + @"\load_order.txt") == "# mine\r\nNotInstalled\r\nLongerCables\r\n", "keeps comments and other lines");
+    var orderFile = game.Mods + @"\load_order.txt";
+    File.WriteAllText(orderFile, "# cables\r\nLongerCables\r\n\r\n# repairs\r\n  FewerRepairs\r\n\r\n# not here\r\nNotInstalled\r\n");
+    mods.SetOn("LongerCables", false);
+    Ok(File.ReadAllText(orderFile) == "# cables\r\n-LongerCables\r\n\r\n# repairs\r\n  FewerRepairs\r\n\r\n# not here\r\nNotInstalled\r\n", "on/off keeps groups, blank lines and indents");
+    mods.MoveUp("FewerRepairs");
+    Ok(File.ReadAllText(orderFile) == "# cables\r\n  FewerRepairs\r\n\r\n# repairs\r\n-LongerCables\r\n\r\n# not here\r\nNotInstalled\r\n" && mods.List()[0].Id == "FewerRepairs", "moving swaps two mods, comments stay");
+    File.WriteAllText(orderFile, "# only one\nLongerCables\n");
+    mods.MoveUp("SameKindStacking");
+    Ok(File.ReadAllText(orderFile) == "# only one\nLongerCables\nSameKindStacking\nFewerRepairs\n" && mods.List().Select(m => m.Id).SequenceEqual(["LongerCables", "SameKindStacking", "FewerRepairs"]), "moving an unlisted mod, keeps line ends");
     Directory.CreateDirectory(game.Mods + @"\Broken"); File.WriteAllText(game.Mods + @"\Broken\mod.json", "{ nope");
     Ok(mods.Get("Broken") is { On: false, Blocked: true }, "a broken mod.json is shown, not fatal");
 
@@ -157,8 +173,8 @@ finally { Directory.Delete(root, true); }
 Console.WriteLine($"\n{pass} passed, {fail} failed");
 return fail;
 
-sealed class Fake : HttpMessageHandler
+sealed class Fake(string body = "changed") : HttpMessageHandler
 {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken c) =>
-        Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("changed") });
+        Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
 }

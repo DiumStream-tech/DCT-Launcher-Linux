@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
@@ -13,7 +14,7 @@ sealed class MainForm : Form
 
     readonly Env _env;
     readonly Bridge _bridge;
-    readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(0x13, 0x12, 0x17) };
+    WebView2 _web = NewWeb();
 
     public MainForm(Env env, string? gamePath)
     {
@@ -44,10 +45,37 @@ sealed class MainForm : Form
         };
     }
 
+    static WebView2 NewWeb() => new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(0x13, 0x12, 0x17) };
+
+    /// <summary>
+    /// After a quick close and reopen, the old browser process may still hold its folder for a moment.
+    /// Windows then reports "in use" (or "invalid state"), so try again for a while.
+    /// </summary>
+    async Task<CoreWebView2Environment> OpenBrowser()
+    {
+        for (var left = 20; ; left--)
+        {
+            try
+            {
+                var browser = await CoreWebView2Environment.CreateAsync(null, Path.Combine(_env.DataDir, "webview"));
+                await _web.EnsureCoreWebView2Async(browser);
+                return browser;
+            }
+            catch (COMException e) when (left > 0 && (uint)e.HResult is 0x800700AA or 0x8007139F)
+            {
+                await Task.Delay(500);
+                if (IsDisposed) throw;
+                // A control that failed once can't be used again.
+                Controls.Remove(_web);
+                _web.Dispose();
+                Controls.Add(_web = NewWeb());
+            }
+        }
+    }
+
     async Task Start()
     {
-        var browser = await CoreWebView2Environment.CreateAsync(null, Path.Combine(_env.DataDir, "webview"));
-        await _web.EnsureCoreWebView2Async(browser);
+        var browser = await OpenBrowser();
         var core = _web.CoreWebView2;
         core.Settings.AreDefaultContextMenusEnabled = false;
         core.Settings.AreBrowserAcceleratorKeysEnabled = false;

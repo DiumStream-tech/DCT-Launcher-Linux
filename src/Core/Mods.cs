@@ -10,47 +10,63 @@ public sealed record Mod(string Id, string Folder, string Name, string Descripti
 /// <summary>What a ZIP would install. Shown before anything is copied.</summary>
 public sealed record ModZip(string Id, string Name, string Version, string Author, bool ChangesCode, bool HasScript, string Replaces);
 
-/// <summary>DCTMods/load_order.txt: one id per line, "-Id" is off, "#" starts a comment.</summary>
+/// <summary>
+/// DCTMods/load_order.txt: one id per line, "-Id" is off, "#" starts a comment.
+/// Players group this file by hand, so every line we don't change stays where and as it is.
+/// </summary>
 public sealed class LoadOrder
 {
+    sealed record Line(string Raw, string? Id = null, bool On = false);
+
     readonly string _file;
-    readonly List<string> _comments = [];
-    public List<(string Id, bool On)> Items { get; } = [];
+    readonly string _newLine = "\r\n";
+    readonly List<Line> _lines = [];
 
     public LoadOrder(string modsDir)
     {
         _file = Path.Combine(modsDir, "load_order.txt");
         if (!File.Exists(_file))
         {
-            _comments.Add("# DCT ModKit load order");
-            _comments.Add("# One mod id per line, loaded from top to bottom. \"-ModId\" turns a mod off.");
+            _lines.Add(new("# DCT ModKit load order"));
+            _lines.Add(new("# One mod id per line, loaded from top to bottom. \"-ModId\" turns a mod off."));
             return;
         }
+        var text = File.ReadAllText(_file);
+        if (text.Contains('\n') && !text.Contains("\r\n")) _newLine = "\n";
         foreach (var raw in File.ReadAllLines(_file))
         {
             var l = raw.Trim();
-            if (l.StartsWith('#')) _comments.Add(l);
-            else if (l != "")
-            {
-                var (id, on) = l[0] == '-' ? (l[1..].Trim(), false) : (l, true);
-                var i = Items.FindIndex(x => x.Id == id);
-                if (i < 0) Items.Add((id, on));
-                else if (!on) Items[i] = (id, false); // the ModKit lets "-Id" win
-            }
+            if (l == "" || l[0] == '#') _lines.Add(new(raw));
+            else if (l[0] == '-') _lines.Add(new(raw, l[1..].Trim()));
+            else _lines.Add(new(raw, l, true));
         }
     }
 
-    public int IndexOf(string id) => Items.FindIndex(x => x.Id == id);
-    public bool IsOn(string id) => IndexOf(id) is var i && (i < 0 || Items[i].On);
+    static Line Entry(string id, bool on) => new(on ? id : "-" + id, id, on);
+
+    public int IndexOf(string id) => _lines.FindIndex(x => x.Id == id);
+    // If an id is listed twice, the ModKit lets "-Id" win.
+    public bool IsOn(string id) => _lines.All(x => x.Id != id || x.On);
 
     public void Set(string id, bool on)
     {
         var i = IndexOf(id);
-        if (i < 0) Items.Add((id, on)); else Items[i] = (id, on);
+        if (i < 0) { _lines.Add(Entry(id, on)); return; }
+        if (IsOn(id) == on) return;
+        _lines[i] = Entry(id, on);
+        for (var j = _lines.Count - 1; j > i; j--) if (_lines[j].Id == id) _lines.RemoveAt(j);
     }
 
-    public void Save() => Util.WriteText(_file,
-        string.Join("\r\n", _comments.Concat(Items.Select(x => x.On ? x.Id : "-" + x.Id))) + "\r\n");
+    public bool Remove(string id) => _lines.RemoveAll(x => x.Id == id) > 0;
+
+    /// <summary>Lets two listed mods trade places. Everything around them stays.</summary>
+    public void Swap(string a, string b)
+    {
+        var (i, j) = (IndexOf(a), IndexOf(b));
+        (_lines[i], _lines[j]) = (_lines[j], _lines[i]);
+    }
+
+    public void Save() => Util.WriteText(_file, string.Concat(_lines.Select(x => x.Raw + _newLine)));
 }
 
 public sealed partial class ModFolder(Env env, Game game)
@@ -150,12 +166,10 @@ public sealed partial class ModFolder(Env env, Game game)
         var ids = List().Select(m => m.Id).Distinct().ToList();
         var i = ids.IndexOf(id);
         if (i <= 0) return;
-        // Put every installed mod into the file in its current order, with these two swapped.
-        (ids[i - 1], ids[i]) = (ids[i], ids[i - 1]);
         var order = new LoadOrder(game.Mods);
-        var on = ids.ToDictionary(x => x, order.IsOn);
-        order.Items.RemoveAll(x => on.ContainsKey(x.Id));
-        order.Items.InsertRange(0, ids.Select(x => (x, on[x])));
+        // Mods that are not listed load last, by name. List those up to this one to keep the order.
+        foreach (var x in ids.Take(i + 1).Where(x => order.IndexOf(x) < 0)) order.Set(x, true);
+        order.Swap(ids[i - 1], id);
         order.Save();
     }
 
@@ -169,7 +183,7 @@ public sealed partial class ModFolder(Env env, Game game)
         Directory.Delete(DirOf(m), true);
         Revoke(id);
         var order = new LoadOrder(game.Mods);
-        if (order.Items.RemoveAll(x => x.Id == id) > 0) order.Save();
+        if (order.Remove(id)) order.Save();
         return target;
     }
 

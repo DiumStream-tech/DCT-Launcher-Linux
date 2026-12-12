@@ -17,8 +17,9 @@ static class Program
         };
 
         using var mutex = new Mutex(true, data == null ? "DCT-Launcher" : "DCT-Launcher-test", out var first);
-        Application.SetColorMode(SystemColorMode.Dark);
+        // Initialize must come first: SetColorMode can create a window, and Initialize fails after that.
         ApplicationConfiguration.Initialize();
+        Application.SetColorMode(SystemColorMode.Dark);
         if (!first)
         {
             MessageBox.Show("DCT Launcher is already open.", "DCT Launcher", MessageBoxButtons.OK, MessageBoxIcon.Information);

@@ -66,7 +66,7 @@ public sealed class Installer(Env env, Releases releases, Backups backups)
         }
 
         step(2);
-        var kit = (await releases.ModKit(false)).FirstOrDefault()
+        var kit = await releases.ModKit(false)
             ?? throw new UserError("No ModKit release was found on GitHub. Try again later.");
         var installed = ModKitState(g);
         var kitZip = await releases.Download(kit);

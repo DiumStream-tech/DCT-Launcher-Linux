@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.1 (pre-release)
+
+- Fixed a possible crash at start, before the window appears
+- Fixed "The requested resource is in use" when the app is reopened right after closing it
+- `load_order.txt` keeps comments, blank lines and groups where they are
+- ModKit pre-releases are no longer installed. Mods use a pre-release only if there is no finished version
+
 ## 0.1.0 (pre-release)
 
 - Finds the game, installs, repairs and removes UE4SS and the DCT ModKit

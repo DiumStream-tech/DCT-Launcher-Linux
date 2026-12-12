@@ -28,7 +28,9 @@ public sealed class Releases
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("DCT-Launcher");
     }
 
-    public async Task<List<Release>> ModKit(bool refresh) => Parse(await Fetch("DCTModKit", refresh), "DCTModKit");
+    /// <summary>The newest finished ModKit, or null. Every mod depends on it, so pre-releases are never offered.</summary>
+    public async Task<Release?> ModKit(bool refresh) =>
+        Parse(await Fetch("DCTModKit", refresh), "DCTModKit").FirstOrDefault(r => !r.Experimental);
     public async Task<List<Release>> Mods(bool refresh) => Parse(await Fetch("DCT-Mods", refresh), null);
 
     async Task<string> Fetch(string repo, bool refresh)
@@ -51,7 +53,7 @@ public sealed class Releases
         }
     }
 
-    /// <summary>Newest release per id. Tags are "Id-v1.2.3", or "v1.2.3" when the repo holds one thing (soleId).</summary>
+    /// <summary>Newest release per id; a pre-release only counts if there is no finished one. Tags are "Id-v1.2.3", or "v1.2.3" when the repo holds one thing (soleId).</summary>
     public static List<Release> Parse(string json, string? soleId)
     {
         var best = new Dictionary<string, Release>(StringComparer.OrdinalIgnoreCase);
@@ -68,13 +70,14 @@ public sealed class Releases
                 var url = a.Str("browser_download_url") ?? "";
                 if (a.Str("name") != $"{id}-v{version}.zip" || !digest.StartsWith("sha256:") ||
                     !url.StartsWith("https://github.com/MajinBarx/", StringComparison.Ordinal)) continue;
-                if (best.TryGetValue(id, out var old) && Util.CompareVersions(old.Version, version) >= 0) continue;
+                var pre = r.TryGetProperty("prerelease", out var p) && p.ValueKind == JsonValueKind.True;
+                if (best.TryGetValue(id, out var old) &&
+                    (old.Experimental == pre ? Util.CompareVersions(old.Version, version) >= 0 : pre)) continue;
                 var title = Regex.Replace(r.Str("name") ?? id, @"\s*[-–]?\s*v?\d+\.\d+(\.\d+)?.*$", "").Trim();
                 var summary = (r.Str("body") ?? "").Split('\n').Select(l => l.Trim())
                     .FirstOrDefault(l => l.Length > 0 && char.IsLetter(l[0])) ?? "";
                 best[id] = new Release(id, version, title == "" ? id : title, summary,
-                    r.TryGetProperty("prerelease", out var p) && p.ValueKind == JsonValueKind.True,
-                    url, digest[7..].ToLowerInvariant(), a.GetProperty("size").GetInt64(), r.Str("html_url") ?? "");
+                    pre, url, digest[7..].ToLowerInvariant(), a.GetProperty("size").GetInt64(), r.Str("html_url") ?? "");
             }
         }
         return [.. best.Values];
