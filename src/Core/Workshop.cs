@@ -1,0 +1,257 @@
+using System.Globalization;
+using System.IO.Compression;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace DctLauncher;
+
+public sealed record Value(string Target, string Property, string Type, string Current);
+
+/// <summary>Tools for people who make mods.</summary>
+public sealed class Workshop(Env env, Game game, ModFolder mods)
+{
+    string DumpDir => Path.Combine(game.Mods, "_dump");
+    IEnumerable<string> DumpFiles => new[] { "settings.json", "assets.json" }.Select(n => Path.Combine(DumpDir, n)).Where(File.Exists);
+    public bool HasDump => DumpFiles.Any();
+
+    public static string IdFrom(string name) =>
+        string.Concat(Regex.Matches(name, "[A-Za-z0-9]+").Select(m => char.ToUpperInvariant(m.Value[0]) + m.Value[1..]));
+
+    public string Create(string name, string kind)
+    {
+        name = name.Trim();
+        var id = IdFrom(name);
+        if (id == "") throw new UserError("Enter a name with at least one letter or number.");
+        if (id.Length > 60) throw new UserError("Use a shorter name.");
+        var dir = Path.Combine(game.Mods, id);
+        if (Directory.Exists(dir) || mods.List().Any(m => m.Id.Equals(id, StringComparison.OrdinalIgnoreCase)))
+            throw new UserError($"A mod called {id} already exists. Choose another name.");
+        var (file, text) = kind switch
+        {
+            "values" => (Path.Combine("tweaks", "values.json"), TweakTemplate),
+            "lua" => ("main.lua", LuaTemplate),
+            "patch" => (Path.Combine("patches", "patch.json"), PatchTemplate),
+            _ => throw new UserError("Choose what the mod should do."),
+        };
+        var manifest = JsonSerializer.Serialize(new Dictionary<string, string>
+        {
+            ["id"] = id, ["name"] = name, ["version"] = "1.0.0", ["author"] = "", ["description"] = "",
+            ["min_modkit"] = kind == "patch" ? "0.2.0" : "0.1.0", ["multiplayer"] = "host_only",
+        }, new JsonSerializerOptions { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+        Util.WriteText(Path.Combine(dir, file), text);
+        Util.WriteText(Path.Combine(dir, "mod.json"), manifest + "\r\n");
+        return id;
+    }
+
+    const string TweakTemplate = """
+        {
+          // Press Ctrl+F8 in the game, then use "Find a value" in the launcher
+          // to look up targets and property names.
+          // Operations: set, mul, add, clamp. Ctrl+F7 reloads this file in the game.
+          "tweaks": [
+            {
+              // Example: every server rack costs 10 % less
+              "target": "asset:/Game/DCT/Data/DA_Build_ServerRack*",
+              "mul": { "Cost": 0.9 }
+            }
+          ]
+        }
+
+        """;
+
+    const string LuaTemplate = """
+        -- DCT is the ModKit API: https://github.com/MajinBarx/DCTModKit#readme
+        local cfg = DCT.config({ greeting = "Hello from my mod" })
+
+        DCT.on("game_ready", function(game_state)
+          DCT.log("%s, host or solo: %s", cfg.greeting, tostring(DCT.has_authority()))
+        end)
+
+        """;
+
+    const string PatchTemplate = """
+        {
+          // Code patches change the running game. Only use this if you know the exact bytes.
+          // Guide: https://github.com/MajinBarx/DCTModKit#readme
+          "patches": [
+            // {
+            //   "name": "Short description",
+            //   "find": "84 C0 74 ?? 48 8B 5C 24 30",
+            //   "offset": 2,
+            //   "expect": "74",
+            //   "replace": "EB"
+            // }
+          ]
+        }
+
+        """;
+
+    // Finding values ----------------------------------------------------------------
+
+    public List<Value> Find(string query, int max = 100)
+    {
+        if (!HasDump) throw new UserError("There is no value list yet. Start the game, press Ctrl+F8 and come back.");
+        var words = query.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var result = new List<Value>();
+        foreach (var f in DumpFiles)
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(f), Util.Lax);
+            foreach (var target in doc.RootElement.EnumerateObject().Where(t => t.Value.ValueKind == JsonValueKind.Object))
+                foreach (var v in Flatten(target.Name, "", target.Value))
+                {
+                    if (!words.All(w => (v.Target + " " + v.Property).Contains(w, StringComparison.OrdinalIgnoreCase))) continue;
+                    result.Add(v);
+                    if (result.Count >= max) return result;
+                }
+        }
+        return result;
+    }
+
+    static IEnumerable<Value> Flatten(string target, string prefix, JsonElement props)
+    {
+        foreach (var p in props.EnumerateObject())
+        {
+            // Top level entries are { type, value }; inside structs the values stand alone.
+            var typed = p.Value.ValueKind == JsonValueKind.Object && p.Value.TryGetProperty("value", out _) && p.Value.Str("type") != null;
+            if (prefix == "" && !typed) continue;
+            var v = typed ? p.Value.GetProperty("value") : p.Value;
+            if (v.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var inner in Flatten(target, prefix + p.Name + ".", v)) yield return inner;
+                continue;
+            }
+            var text = v.ValueKind switch
+            {
+                JsonValueKind.String => v.GetString()!,
+                // The game stores 32-bit numbers: show 0.12 instead of 0.11999999731779.
+                JsonValueKind.Number when v.GetRawText().Contains('.') => ((float)v.GetDouble()).ToString(CultureInfo.InvariantCulture),
+                _ => Regex.Replace(v.GetRawText(), @"\s+", " "),
+            };
+            yield return new Value(target, prefix + p.Name, typed ? p.Value.Str("type")!.Replace("Property", "") : "",
+                text.Length > 120 ? text[..120] + "…" : text);
+        }
+    }
+
+    // Checking ------------------------------------------------------------------------
+
+    /// <summary>Lists mistakes the ModKit would report in the game. Lua code is not checked.</summary>
+    public List<string> Check(string id)
+    {
+        var mod = mods.Get(id);
+        var dir = mods.DirOf(mod);
+        var issues = new List<string>();
+        if (mod.Problem != "") issues.Add("mod.json: " + mod.Problem);
+        if (mod.Description == "") issues.Add("mod.json: The description is empty.");
+        if (mod.Author == "") issues.Add("mod.json: The author is empty.");
+        var targets = HasDump ? DumpTargets() : null;
+        var (tweaks, patches) = (JsonFiles(dir, "tweaks"), JsonFiles(dir, "patches"));
+        foreach (var file in tweaks) Read(file, "tweaks", issues, (t, at) => CheckTweak(t, at, issues, targets));
+        foreach (var file in patches) Read(file, "patches", issues, (p, at) => CheckPatch(p, at, issues));
+        if (tweaks.Length + patches.Length == 0 && !mod.HasScript)
+            issues.Add("The mod does nothing yet. Add tweaks, patches or a main.lua.");
+        return issues;
+    }
+
+    static string[] JsonFiles(string dir, string sub) =>
+        Directory.Exists(Path.Combine(dir, sub)) ? Directory.GetFiles(Path.Combine(dir, sub), "*.json") : [];
+
+    static void Read(string file, string list, List<string> issues, Action<JsonElement, string> each)
+    {
+        var name = list + "/" + Path.GetFileName(file);
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(file), Util.Lax);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty(list, out var items) || items.ValueKind != JsonValueKind.Array)
+            {
+                issues.Add($"{name}: The list \"{list}\" is missing.");
+                return;
+            }
+            var i = 0;
+            foreach (var item in items.EnumerateArray()) each(item, $"{name}, entry {++i}");
+        }
+        catch (JsonException e) { issues.Add($"{name}: Not valid JSON near line {e.LineNumber + 1}."); }
+    }
+
+    Dictionary<string, HashSet<string>> DumpTargets()
+    {
+        var all = new Dictionary<string, HashSet<string>>();
+        foreach (var f in DumpFiles)
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(f), Util.Lax);
+            foreach (var t in doc.RootElement.EnumerateObject().Where(t => t.Value.ValueKind == JsonValueKind.Object))
+                all[t.Name] = [.. t.Value.EnumerateObject().Select(p => p.Name)];
+        }
+        return all;
+    }
+
+    static void CheckTweak(JsonElement t, string at, List<string> issues, Dictionary<string, HashSet<string>>? targets)
+    {
+        var target = t.Str("target");
+        if (target == null || !Regex.IsMatch(target, "^(settings|asset|all):.+"))
+        {
+            issues.Add($"{at}: \"target\" must start with settings:, asset: or all:.");
+            return;
+        }
+        var ops = new[] { "set", "mul", "add", "clamp" }.Where(o => t.TryGetProperty(o, out var v) && v.ValueKind == JsonValueKind.Object).ToList();
+        if (ops.Count == 0) { issues.Add($"{at}: No set, mul, add or clamp."); return; }
+        if (targets == null || target.StartsWith("all:")) return; // placed objects are not in the value list
+        var pattern = new Regex("^" + Regex.Escape(target).Replace(@"\*", ".*") + "$", RegexOptions.IgnoreCase);
+        var hits = targets.Where(x => pattern.IsMatch(x.Key)).ToList();
+        if (hits.Count == 0) { issues.Add($"{at}: {target} is not in your value list."); return; }
+        foreach (var prop in ops.SelectMany(o => t.GetProperty(o).EnumerateObject()).Select(p => Regex.Split(p.Name, @"[.\[]")[0]).Distinct())
+            if (!hits.Any(h => h.Value.Contains(prop))) issues.Add($"{at}: {target} has no value called {prop}.");
+    }
+
+    static void CheckPatch(JsonElement p, string at, List<string> issues)
+    {
+        string[] Bytes(string n) => (p.Str(n) ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        static bool Hex(string b) => Regex.IsMatch(b, "^[0-9A-Fa-f]{2}$");
+        var (find, expect, replace) = (Bytes("find"), Bytes("expect"), Bytes("replace"));
+        if (find.Length == 0 || expect.Length == 0 || replace.Length == 0) { issues.Add($"{at}: find, expect and replace are all needed."); return; }
+        if (!find.All(b => b == "??" || Hex(b)) || !expect.All(Hex) || !replace.All(Hex)) { issues.Add($"{at}: Bytes must be written like \"74 3A\"."); return; }
+        if (find.Count(Hex) < 6) issues.Add($"{at}: find needs at least 6 fixed bytes.");
+        if (expect.Length != replace.Length) issues.Add($"{at}: expect and replace must have the same length.");
+        if (replace.Length > 64) issues.Add($"{at}: replace can have at most 64 bytes.");
+        var offset = p.TryGetProperty("offset", out var o) && o.ValueKind == JsonValueKind.Number && o.TryGetInt32(out var n) ? n : 0;
+        if (offset < 0 || offset + expect.Length > find.Length) issues.Add($"{at}: expect must lie inside find.");
+        else if (expect.Where((b, i) => find[offset + i] != "??" && !find[offset + i].Equals(b, StringComparison.OrdinalIgnoreCase)).Any())
+            issues.Add($"{at}: expect does not match find at this offset.");
+    }
+
+    // Sharing and log ------------------------------------------------------------------
+
+    public string Pack(string id)
+    {
+        var mod = mods.Get(id);
+        var dir = mods.DirOf(mod);
+        Directory.CreateDirectory(env.PackedDir);
+        var file = Path.Combine(env.PackedDir, $"{mod.Id}-v{Regex.Replace(mod.Version, "[^0-9A-Za-z.+-]", "_")}.zip");
+        var tmp = file + ".tmp";
+        File.Delete(tmp);
+        using (var zip = ZipFile.Open(tmp, ZipArchiveMode.Create))
+            foreach (var f in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
+            {
+                var rel = Path.GetRelativePath(dir, f).Replace('\\', '/');
+                // config.json holds this player's own settings; the mod writes a new one.
+                if (rel.Split('/').Any(p => p[0] == '.') || rel == "config.json") continue;
+                zip.CreateEntryFromFile(f, mod.Id + "/" + rel);
+            }
+        File.Move(tmp, file, true);
+        return file;
+    }
+
+    public List<string> Log(bool onlyMods, int max = 400)
+    {
+        if (!File.Exists(game.Log)) return [];
+        using var s = new StreamReader(new FileStream(game.Log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+        var lines = new Queue<string>();
+        while (s.ReadLine() is { } line)
+        {
+            if (line == "" || (onlyMods && !line.Contains("[DCTModKit]", StringComparison.Ordinal))) continue;
+            lines.Enqueue(line);
+            if (lines.Count > max) lines.Dequeue();
+        }
+        return [.. lines];
+    }
+}

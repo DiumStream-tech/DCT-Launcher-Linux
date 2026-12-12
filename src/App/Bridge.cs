@@ -1,0 +1,193 @@
+using System.Diagnostics;
+using System.Text.Json;
+
+namespace DctLauncher;
+
+/// <summary>Runs the commands of the page. Every command gets one answer: a result or an error text.</summary>
+sealed class Bridge
+{
+    readonly Env _env;
+    readonly Form _window;
+    readonly Action<object> _send;
+    readonly Releases _releases;
+    readonly Backups _backups;
+    readonly Installer _installer;
+    readonly SemaphoreSlim _one = new(1, 1);
+    Game? _game;
+    string? _zip; // ZIP the player picked and was asked about
+    int _busy;
+
+    string SettingsFile => Path.Combine(_env.DataDir, "game-folder.txt");
+    public bool Busy => _busy > 0;
+
+    public Bridge(Env env, string? gamePath, Form window, Action<object> send)
+    {
+        (_env, _window, _send) = (env, window, send);
+        _releases = new Releases(env);
+        _backups = new Backups(env);
+        _installer = new Installer(env, _releases, _backups);
+        var saved = File.Exists(SettingsFile) ? File.ReadAllText(SettingsFile).Trim() : null;
+        var path = gamePath ?? (Game.IsGame(saved) ? saved : Game.Find());
+        if (Game.IsGame(path)) _game = new Game(Path.GetFullPath(path!));
+    }
+
+    public async Task Handle(string json, List<string> files)
+    {
+        var id = 0;
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var m = doc.RootElement.Clone();
+            id = m.GetProperty("id").GetInt32();
+            var cmd = m.Str("cmd") ?? "";
+            string A(string name) => m.Str(name) ?? "";
+
+            // Windows dialogs must run on the window's own thread.
+            if (cmd == "chooseFolder") { ChooseFolder(); _send(new { id, ok = true }); return; }
+            if (cmd == "pickZip")
+            {
+                using var d = new OpenFileDialog { Title = "Choose a mod ZIP", Filter = "Mod ZIP (*.zip)|*.zip" };
+                if (d.ShowDialog(_window) != DialogResult.OK) { _send(new { id, ok = true }); return; }
+                files = [d.FileName];
+                cmd = "dropZip";
+            }
+            if (cmd == "running") { _send(new { id, ok = true, result = _env.IsGameRunning() }); return; }
+
+            object? result = null;
+            await _one.WaitAsync();
+            var changes = cmd is not ("state" or "log" or "find" or "check" or "open" or "play" or "dropZip");
+            if (changes) Interlocked.Increment(ref _busy);
+            try { result = await Task.Run(() => Run(cmd, A, m, files)); }
+            finally { if (changes) Interlocked.Decrement(ref _busy); _one.Release(); }
+            _send(new { id, ok = true, result });
+        }
+        catch (Exception e)
+        {
+            _send(new { id, ok = false, error = e switch
+            {
+                UserError => e.Message,
+                UnauthorizedAccessException => "Windows did not allow a change in this folder. Close programs that use it, or check its permissions.",
+                IOException => "A file could not be read or changed: " + e.Message,
+                _ => "Something unexpected went wrong: " + e.Message,
+            } });
+        }
+    }
+
+    Game G => _game ?? throw new UserError("Choose your game folder first.");
+    ModFolder Mods => new(_env, G);
+    Workshop Shop => new(_env, G, Mods);
+
+    async Task<object?> Run(string cmd, Func<string, string> a, JsonElement m, List<string> files)
+    {
+        switch (cmd)
+        {
+            case "state": return await State(m.TryGetProperty("refresh", out var r) && r.ValueKind == JsonValueKind.True);
+            case "setup":
+                await _installer.Install(G, step => _send(new { ev = "step", step }));
+                return null;
+            case "removeSupport": return _installer.Remove(G);
+            case "play": Shell($"steam://rungameid/{Game.SteamAppId}"); return null;
+
+            case "install":
+            {
+                var release = (await _releases.Mods(false)).FirstOrDefault(x => x.Id == a("mod")) ?? throw new UserError("This mod is no longer available on GitHub.");
+                _env.RequireGameClosed();
+                return Mods.Install(await _releases.Download(release));
+            }
+            case "toggle": Mods.SetOn(a("mod"), m.GetProperty("on").GetBoolean()); return null;
+            case "approve":
+                _env.RequireGameClosed();
+                var saved = _backups.Create("Before allowing " + a("mod"));
+                Mods.Approve(a("mod"));
+                Mods.SetOn(a("mod"), true);
+                return saved != null;
+            case "up": Mods.MoveUp(a("mod")); return null;
+            case "remove": Mods.Remove(a("mod")); return null;
+            case "dropZip":
+                if (files.Count != 1 || !files[0].EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) throw new UserError("Drop one mod ZIP at a time.");
+                var info = Mods.Inspect(files[0]);
+                _zip = files[0];
+                return info;
+            case "installZip":
+            {
+                var zip = _zip ?? throw new UserError("Choose the ZIP again.");
+                _zip = null;
+                return Mods.Install(zip);
+            }
+
+            case "backup": return _backups.Create("Made by you") ?? throw new UserError("There are no saves to back up yet.");
+            case "restore": _backups.Restore(a("backup")); return null;
+
+            case "create": return Shop.Create(a("name"), a("kind"));
+            case "check": return Shop.Check(a("mod"));
+            case "find": return Shop.Find(a("query"));
+            case "log": return Shop.Log(m.GetProperty("onlyMods").GetBoolean());
+            case "pack": var file = Shop.Pack(a("mod")); Reveal(file); return Path.GetFileName(file);
+            case "open": await Open(a("what"), a("mod")); return null;
+            default: throw new UserError("Unknown command.");
+        }
+    }
+
+    async Task<object> State(bool refresh)
+    {
+        var backups = _backups.List().Select(b => new { b.Id, time = b.Time, b.Reason, b.Files, b.Bytes }).ToList();
+        var version = Application.ProductVersion;
+        if (_game is not { } g || !Game.IsGame(g.Root))
+            return new { version, game = (string?)null, backups, running = false };
+
+        List<Release> store = [];
+        var kitLatest = "";
+        var offline = "";
+        try
+        {
+            store = await _releases.Mods(refresh);
+            kitLatest = (await _releases.ModKit(refresh)).FirstOrDefault()?.Version ?? "";
+        }
+        catch (UserError e) { offline = e.Message; }
+
+        var kit = Installer.ModKitState(g);
+        return new
+        {
+            version,
+            game = g.Root,
+            running = _env.IsGameRunning(),
+            ue4ss = Installer.Ue4ssState(g),
+            modkit = kit,
+            modkitUpdate = kit.State == "ok" && Util.CompareVersions(kitLatest, kit.Version) > 0 ? kitLatest : "",
+            mods = Mods.List(),
+            store = store.Select(s => new { s.Id, s.Version, s.Title, s.Summary, s.Experimental }),
+            offline,
+            backups,
+            hasDump = Shop.HasDump,
+        };
+    }
+
+    void ChooseFolder()
+    {
+        using var d = new FolderBrowserDialog { Description = "Choose the DataCenter Tycoon folder", UseDescriptionForTitle = true, InitialDirectory = _game?.Root ?? "" };
+        if (d.ShowDialog(_window) != DialogResult.OK) return;
+        if (!Game.IsGame(d.SelectedPath))
+            throw new UserError("DataCenter Tycoon is not in this folder. In Steam, right-click the game and choose Manage, then Browse local files.");
+        _game = new Game(d.SelectedPath);
+        Util.WriteText(SettingsFile, d.SelectedPath);
+    }
+
+    async Task Open(string what, string mod)
+    {
+        switch (what)
+        {
+            case "mods": Directory.CreateDirectory(G.Mods); Shell(G.Mods); break;
+            case "mod": Shell(Mods.DirOf(Mods.Get(mod))); break;
+            case "backups": Directory.CreateDirectory(_env.BackupsDir); Shell(_env.BackupsDir); break;
+            case "removed": Directory.CreateDirectory(_env.RemovedDir); Shell(_env.RemovedDir); break;
+            case "guide": Shell("https://github.com/MajinBarx/DCTModKit#readme"); break;
+            case "page":
+                var page = (await _releases.Mods(false)).FirstOrDefault(r => r.Id == mod)?.Page ?? "";
+                if (page.StartsWith("https://github.com/MajinBarx/", StringComparison.Ordinal)) Shell(page);
+                break;
+        }
+    }
+
+    static void Shell(string target) => Process.Start(new ProcessStartInfo(target) { UseShellExecute = true })?.Dispose();
+    static void Reveal(string file) => Process.Start("explorer.exe", $"/select,\"{file}\"")?.Dispose();
+}

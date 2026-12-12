@@ -1,0 +1,55 @@
+# DCT Launcher
+
+A Windows app that gets DataCenter Tycoon ready for mods and manages them. Unofficial community project.
+
+- Finds the game through Steam and installs UE4SS 4.0.0 and the [DCT ModKit](https://github.com/MajinBarx/DCTModKit)
+- Installs and updates mods from [DCT-Mods](https://github.com/MajinBarx/DCT-Mods), or from a ZIP you drop into the window
+- Turns mods on and off, changes their order and removes them
+- Backs up and restores your saves
+- Helps you make mods: templates, value search, checks, log and ZIP packing
+
+## Download
+
+This is an early version. Back up your saves before you rely on it.
+
+1. Download `DCT-Launcher.exe` from the [latest release](https://github.com/MajinBarx/DCT-Launcher/releases).
+2. Start it. No installation is needed, and you can put the file anywhere.
+3. Choose **Install mod support**, then pick mods under **Get mods**.
+
+Needs 64-bit Windows 10 or 11 and the Steam version of DataCenter Tycoon.
+
+The app is not signed, so Windows may show "Windows protected your PC". Compare the checksum on the release page
+first, or build the app yourself. Then choose **More info** and **Run anyway**.
+
+## What it changes
+
+| Where | What |
+|---|---|
+| `AITycoon\Binaries\Win64` | UE4SS (`dwmapi.dll`, `ue4ss\`) and the DCT ModKit |
+| `DCTMods` | Mods, `load_order.txt`, `code_patches.txt` |
+| `Documents\DCT Launcher` | Backups, removed and replaced mods, packed ZIPs |
+| `%LOCALAPPDATA%\DCT Launcher` | Downloads and settings |
+
+- Original game files are never changed. Saves are only written when you restore a backup.
+- Nothing is changed while the game runs.
+- Downloads come from GitHub and are only used if their SHA-256 checksum matches.
+- Mods that change game code stay off until you allow them. Your saves are backed up first.
+- The only connections are to GitHub, plus those of the Microsoft WebView2 component that draws the window.
+
+## Build
+
+Needs the .NET 10 SDK.
+
+```powershell
+.\build.ps1
+dotnet run --project tests
+```
+
+The tests use a made-up game folder in your temp directory and real downloads.
+To try the app without touching the real game: `DCT-Launcher.exe --game <folder> --data <folder>`.
+
+The font Saira is licensed under the [SIL Open Font License](src/App/ui/OFL.txt).
+
+## License
+
+[MIT](LICENSE). Components inside the app: [third-party notices](THIRD-PARTY-NOTICES.md).

@@ -1,0 +1,58 @@
+using System.Text.RegularExpressions;
+using Microsoft.Win32;
+
+namespace DctLauncher;
+
+/// <summary>The game folder and the places inside it that matter for mods.</summary>
+public sealed record Game(string Root)
+{
+    public const string SteamAppId = "5458740";
+    const string FolderName = "DataCenter Tycoon";
+
+    public string Win64 => Path.Combine(Root, "AITycoon", "Binaries", "Win64");
+    public string Ue4ss => Path.Combine(Win64, "ue4ss");
+    public string LuaMods => Path.Combine(Ue4ss, "Mods");
+    public string ModKit => Path.Combine(LuaMods, "DCTModKit");
+    public string ModsTxt => Path.Combine(LuaMods, "mods.txt");
+    public string Mods => Path.Combine(Root, "DCTMods");
+    public string Log => Path.Combine(Ue4ss, "UE4SS.log");
+
+    public static bool IsGame(string? root) => !string.IsNullOrWhiteSpace(root)
+        && File.Exists(Path.Combine(root, "AITycoon", "Binaries", "Win64", "AITycoon-Win64-Shipping.exe"));
+
+    /// <summary>Looks through every Steam library for the game.</summary>
+    public static string? Find() => SteamRoots().SelectMany(Libraries).Select(InLibrary).FirstOrDefault(IsGame);
+
+    static IEnumerable<string> SteamRoots()
+    {
+        var found = new[]
+        {
+            Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "SteamPath", null) as string,
+            Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Valve\Steam", "InstallPath", null) as string,
+        };
+        return found.Where(p => !string.IsNullOrEmpty(p) && Directory.Exists(p)).Select(p => Path.GetFullPath(p!))
+            .Distinct(StringComparer.OrdinalIgnoreCase);
+    }
+
+    public static IEnumerable<string> Libraries(string steamRoot)
+    {
+        yield return steamRoot;
+        var vdf = Path.Combine(steamRoot, "steamapps", "libraryfolders.vdf");
+        if (!File.Exists(vdf)) yield break;
+        foreach (Match m in Regex.Matches(File.ReadAllText(vdf), "\"path\"\\s+\"([^\"]+)\""))
+            yield return m.Groups[1].Value.Replace(@"\\", @"\");
+    }
+
+    public static string InLibrary(string library)
+    {
+        var apps = Path.Combine(library, "steamapps");
+        var manifest = Path.Combine(apps, $"appmanifest_{SteamAppId}.acf");
+        var dir = FolderName;
+        if (File.Exists(manifest))
+        {
+            var m = Regex.Match(File.ReadAllText(manifest), "\"installdir\"\\s+\"([^\"]+)\"");
+            if (m.Success) dir = m.Groups[1].Value;
+        }
+        return Path.Combine(apps, "common", dir);
+    }
+}

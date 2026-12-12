@@ -1,0 +1,164 @@
+// Runs the launcher core against a made-up game folder. Downloads are real.
+// Usage: dotnet run --project tests [-- <dump folder to test the value search with>]
+using System.IO.Compression;
+using System.Net;
+using DctLauncher;
+
+var root = Directory.CreateTempSubdirectory("dct-launcher-test-").FullName;
+int pass = 0, fail = 0;
+void Ok(bool c, string name) { if (c) pass++; else fail++; Console.WriteLine((c ? "ok    " : "FAIL  ") + name); }
+string Throws(Action a) { try { a(); return ""; } catch (UserError e) { return e.Message; } }
+async Task<string> ThrowsAsync(Func<Task> a) { try { await a(); return ""; } catch (UserError e) { return e.Message; } }
+string MakeZip(string name, params (string Path, string Text)[] files)
+{
+    var f = Path.Combine(root, name);
+    File.Delete(f);
+    using var z = ZipFile.Open(f, ZipArchiveMode.Create);
+    foreach (var (p, t) in files) { using var w = new StreamWriter(z.CreateEntry(p).Open()); w.Write(t); }
+    return f;
+}
+
+var running = false;
+var env = new Env { DataDir = root + @"\data", DocumentsDir = root + @"\docs", SavesDir = root + @"\saves", IsGameRunning = () => running };
+var lib = root + @"\lib";
+var game = new Game(lib + @"\steamapps\common\DataCenter Tycoon");
+Directory.CreateDirectory(game.Win64);
+File.WriteAllText(game.Win64 + @"\AITycoon-Win64-Shipping.exe", "fake");
+Directory.CreateDirectory(env.SavesDir);
+File.WriteAllText(env.SavesDir + @"\a.sav", "one");
+
+try
+{
+    // Finding the game
+    Directory.CreateDirectory(root + @"\steam\steamapps");
+    File.WriteAllText(root + @"\steam\steamapps\libraryfolders.vdf", "\"0\" { \"path\"  \"" + lib.Replace(@"\", @"\\") + "\" }");
+    Ok(Game.Libraries(root + @"\steam").Select(Game.InLibrary).FirstOrDefault(Game.IsGame) == game.Root, "finds the game in a second Steam library");
+    Ok(!Game.IsGame(root), "rejects a folder without the game");
+
+    // Setup
+    var rel = new Releases(env);
+    var backups = new Backups(env);
+    var inst = new Installer(env, rel, backups);
+    running = true;
+    Ok((await ThrowsAsync(() => inst.Install(game, _ => { }))).StartsWith("Close DataCenter") && !Directory.Exists(game.Ue4ss), "setup refuses while the game runs");
+    running = false;
+    File.WriteAllText(game.Win64 + @"\dwmapi.dll", "other tool");
+    Ok((await ThrowsAsync(() => inst.Install(game, _ => { }))).StartsWith("Another tool") && File.ReadAllText(game.Win64 + @"\dwmapi.dll") == "other tool", "keeps a foreign dwmapi.dll");
+    File.Delete(game.Win64 + @"\dwmapi.dll");
+    var steps = new List<int>();
+    await inst.Install(game, steps.Add);
+    Ok(steps.SequenceEqual([0, 1, 2, 3, 4]), "setup runs all steps");
+    Ok(Installer.Ue4ssState(game) is { State: "ok", Version: "4.0.0" }, "UE4SS 4.0.0 installed");
+    Ok(Installer.ModKitState(game).State == "ok", "ModKit installed: " + Installer.ModKitState(game).Version);
+    var txt = File.ReadAllLines(game.ModsTxt);
+    Ok(Array.IndexOf(txt, "DCTModKit : 1") is var a && a >= 0 && a < Array.FindIndex(txt, l => l.StartsWith("Keybinds")), "mods.txt: ModKit before Keybinds");
+    Ok(!Directory.EnumerateFileSystemEntries(game.Mods).Any(), "no example mods for players");
+    Ok(backups.List().Count == 1, "backup made before setup");
+
+    // Damaged download
+    var bad = new Releases(new Env { DataDir = root + @"\data2", DocumentsDir = env.DocumentsDir, SavesDir = env.SavesDir }, new Fake());
+    Ok((await ThrowsAsync(async () => await bad.Download(Releases.Ue4ss))).Contains("damaged") && !Directory.EnumerateFiles(root + @"\data2\cache").Any(), "rejects a download with a wrong checksum");
+
+    // Mods from GitHub
+    var store = await rel.Mods(false);
+    Ok(new[] { "LongerCables", "FewerRepairs", "QuickHands", "LongReach", "BetterBots", "SameKindStacking" }.All(i => store.Any(r => r.Id == i)), "catalogue has all six mods");
+    foreach (var r in store) Console.WriteLine($"      {r.Id} {r.Version} \"{r.Title}\" exp={r.Experimental} | {r.Summary}");
+    var mods = new ModFolder(env, game);
+    foreach (var id in new[] { "LongerCables", "FewerRepairs", "SameKindStacking" }) mods.Install(await rel.Download(store.First(r => r.Id == id)));
+    var list = mods.List();
+    Ok(list.Select(m => m.Id).SequenceEqual(["LongerCables", "FewerRepairs", "SameKindStacking"]), "mods listed in install order");
+    Ok(list[0].On && list[1].On && !list[2].On && list[2].ChangesCode, "code patch mod starts off");
+    Ok(Throws(() => mods.SetOn("SameKindStacking", true)).Contains("permission") && !mods.Get("SameKindStacking").On, "code patch mod needs permission");
+    mods.Approve("SameKindStacking"); mods.SetOn("SameKindStacking", true);
+    Ok(mods.Get("SameKindStacking").On && File.ReadAllLines(game.Mods + @"\code_patches.txt").Contains("SameKindStacking"), "permission turns it on");
+    mods.Install(await rel.Download(store.First(r => r.Id == "SameKindStacking")));
+    Ok(!mods.Get("SameKindStacking").On && !mods.Get("SameKindStacking").Approved, "an update of game code asks again");
+    mods.SetOn("FewerRepairs", false);
+    Ok(File.ReadAllLines(game.Mods + @"\load_order.txt").Contains("-FewerRepairs") && !mods.Get("FewerRepairs").On, "turning a mod off");
+    mods.MoveUp("FewerRepairs");
+    Ok(mods.List()[0] is { Id: "FewerRepairs", On: false }, "moving up keeps the mod off");
+    running = true;
+    Ok(Throws(() => mods.Remove("LongerCables")).StartsWith("Close") && mods.List().Count == 3, "no changes while the game runs");
+    running = false;
+
+    // ZIP files
+    File.WriteAllText(game.Mods + @"\LongerCables\config.json", "{\"mine\":1}");
+    mods.Install(MakeZip("u.zip", ("LongerCables/mod.json", "{\"version\":\"9.0.0\"}"), ("LongerCables/config.json", "{}"), ("LongerCables/main.lua", "")));
+    Ok(mods.Get("LongerCables") is { Version: "9.0.0", On: true } && File.ReadAllText(game.Mods + @"\LongerCables\config.json").Contains("mine"), "update keeps config.json");
+    Ok(!Directory.Exists(game.Mods + @"\LongerCables\tweaks") && Directory.EnumerateDirectories(env.RemovedDir, "LongerCables-*").Any(), "update keeps a copy of the old version");
+    Ok(Throws(() => mods.Install(MakeZip("e.zip", ("X/mod.json", "{}"), ("X/../../../evil.txt", "x")))).Contains("unsafe") && !Directory.Exists(game.Mods + @"\X") && Directory.GetFiles(root, "evil.txt", SearchOption.AllDirectories).Length == 0, "refuses paths outside the mod");
+    Ok(Throws(() => mods.Inspect(MakeZip("n.zip", ("readme.txt", "")))).Contains("no mod.json"), "refuses a ZIP without a mod");
+    File.WriteAllText(root + @"\t.zip", "not a zip");
+    Ok(Throws(() => mods.Inspect(root + @"\t.zip")).Contains("not a readable"), "refuses a broken ZIP");
+    Ok(Throws(() => mods.Inspect(MakeZip("i.zip", ("mod.json", "{\"id\":\"../x\"}")))).Contains("valid id"), "refuses a bad id");
+    Ok(!Directory.EnumerateDirectories(game.Mods, "_*").Any(), "no leftovers in DCTMods");
+
+    // Comments and unknown lines in load_order.txt
+    File.WriteAllText(game.Mods + @"\load_order.txt", "# mine\r\nNotInstalled\r\n-LongerCables\r\nLongerCables\r\n");
+    Ok(!mods.Get("LongerCables").On, "\"-Id\" wins like in the ModKit");
+    mods.SetOn("LongerCables", true);
+    Ok(File.ReadAllText(game.Mods + @"\load_order.txt") == "# mine\r\nNotInstalled\r\nLongerCables\r\n", "keeps comments and other lines");
+    Directory.CreateDirectory(game.Mods + @"\Broken"); File.WriteAllText(game.Mods + @"\Broken\mod.json", "{ nope");
+    Ok(mods.Get("Broken") is { On: false, Blocked: true }, "a broken mod.json is shown, not fatal");
+
+    // Removing
+    var where = mods.Remove("LongerCables");
+    Ok(File.Exists(where + @"\mod.json") && !Directory.Exists(game.Mods + @"\LongerCables"), "removed mod is kept outside the game");
+
+    // Backups
+    File.WriteAllText(env.SavesDir + @"\b.sav", "new");
+    File.WriteAllText(env.SavesDir + @"\a.sav", "two");
+    var first = backups.List()[^1];
+    backups.Restore(first.Id);
+    Ok(File.ReadAllText(env.SavesDir + @"\a.sav") == "one" && File.Exists(env.SavesDir + @"\b.sav"), "restore brings the old save back, keeps others");
+    Ok(File.ReadAllText(Path.Combine(env.BackupsDir, backups.List()[0].Id, "SaveGames", "a.sav")) == "two", "restore backs up the current save first");
+    Ok(Throws(() => backups.Restore(@"..\..\x")) != "", "restore refuses unknown ids");
+
+    // Workshop
+    var shop = new Workshop(env, game, mods);
+    Ok(shop.Create("My first mod", "values") == "MyFirstMod" && mods.Get("MyFirstMod").On, "creates a value mod");
+    Ok(Throws(() => shop.Create("my First mod", "lua")).Contains("already"), "refuses a second mod with the same id");
+    shop.Create("Lua one", "lua"); shop.Create("Patch one", "patch");
+    Ok(!mods.Get("PatchOne").On, "new patch mod starts off");
+    Ok(shop.Check("PatchOne").All(i => i.StartsWith("mod.json")), "patch template has no mistakes");
+    if (args.Length > 0) Util.CopyDir(args[0], game.Mods + @"\_dump");
+    if (shop.HasDump)
+    {
+        Ok(shop.Check("MyFirstMod").All(i => i.StartsWith("mod.json")), "tweak template matches the real value list");
+        var v = shop.Find("maxcablelength");
+        Ok(v.Count >= 1, "finds MaxCableLength: " + (v.Count > 0 ? v[0] : null));
+        Ok(shop.Find("AccentColor").Any(x => x.Property == "AccentColor.R"), "finds values inside structs");
+        File.WriteAllText(game.Mods + @"\MyFirstMod\tweaks\values.json", "{\"tweaks\":[{\"target\":\"settings:DCTSupplySettings\",\"mul\":{\"Nope\":2}},{\"target\":\"x\"}]}");
+        Ok(shop.Check("MyFirstMod").Count(i => i.Contains("Nope") || i.Contains("must start")) == 2, "finds wrong targets and names");
+    }
+    File.WriteAllText(game.Mods + @"\PatchOne\patches\patch.json", "{\"patches\":[{\"find\":\"84 C0 74 ?? 48 8B 5C\",\"offset\":2,\"expect\":\"75\",\"replace\":\"EB\"}]}");
+    Ok(shop.Check("PatchOne").Any(i => i.Contains("does not match")), "finds a wrong patch");
+    var packed = shop.Pack("LuaOne");
+    Ok(mods.Inspect(packed) is { Id: "LuaOne", HasScript: true, Replaces: "1.0.0" }, "packed mod can be installed again");
+
+    // Repair and removal
+    File.Delete(game.ModKit + @"\Scripts\main.lua");
+    File.Delete(game.Win64 + @"\dwmapi.dll");
+    File.AppendAllText(game.Ue4ss + @"\UE4SS-settings.ini", "; mine");
+    await inst.Install(game, _ => { });
+    Ok(Installer.ModKitState(game).State == "ok" && Installer.Ue4ssState(game).State == "ok" && File.ReadAllText(game.Ue4ss + @"\UE4SS-settings.ini").EndsWith("; mine"), "repair restores both, keeps settings");
+    var count = mods.List().Count;
+    Directory.CreateDirectory(game.LuaMods + @"\Foreign"); File.WriteAllText(game.LuaMods + @"\Foreign\main.lua", "");
+    Ok(!inst.Remove(game) && Installer.ModKitState(game).State == "missing" && Installer.Ue4ssState(game).State == "ok", "removal keeps UE4SS for other Lua mods");
+    Directory.Delete(game.LuaMods + @"\Foreign", true);
+    Ok(inst.Remove(game) && Installer.Ue4ssState(game).State == "missing" && !File.Exists(game.Win64 + @"\dwmapi.dll"), "removal takes UE4SS away");
+    Ok(File.Exists(game.Win64 + @"\AITycoon-Win64-Shipping.exe") && mods.List().Count == count, "removal keeps the game and the mods");
+    var left = Directory.GetFiles(game.Ue4ss, "*", SearchOption.AllDirectories);
+    Ok(left.Length == 1 && left[0].EndsWith("UE4SS-settings.ini"), "only the changed settings file stays");
+    await inst.Install(game, _ => { });
+    Ok(Installer.Ue4ssState(game).State == "ok" && Installer.ModKitState(game).State == "ok", "can be installed again");
+}
+finally { Directory.Delete(root, true); }
+Console.WriteLine($"\n{pass} passed, {fail} failed");
+return fail;
+
+sealed class Fake : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken c) =>
+        Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("changed") });
+}

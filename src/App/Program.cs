@@ -1,0 +1,37 @@
+using System.Diagnostics;
+using Microsoft.Web.WebView2.Core;
+
+namespace DctLauncher;
+
+static class Program
+{
+    [STAThread]
+    static void Main(string[] args)
+    {
+        // For testing: --game <folder> and --data <folder> keep everything away from the real game and saves.
+        string? Arg(string name) => Array.IndexOf(args, name) is var i and >= 0 && i + 1 < args.Length ? args[i + 1] : null;
+        var data = Arg("--data");
+        var env = data == null ? Env.Default() : new Env
+        {
+            DataDir = Path.Combine(data, "data"), DocumentsDir = Path.Combine(data, "documents"), SavesDir = Path.Combine(data, "saves"),
+        };
+
+        using var mutex = new Mutex(true, data == null ? "DCT-Launcher" : "DCT-Launcher-test", out var first);
+        Application.SetColorMode(SystemColorMode.Dark);
+        ApplicationConfiguration.Initialize();
+        if (!first)
+        {
+            MessageBox.Show("DCT Launcher is already open.", "DCT Launcher", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        try { CoreWebView2Environment.GetAvailableBrowserVersionString(); }
+        catch (WebView2RuntimeNotFoundException)
+        {
+            if (MessageBox.Show("DCT Launcher needs the Microsoft Edge WebView2 Runtime, which is missing on this PC.\n\nOpen Microsoft's download page?",
+                    "DCT Launcher", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+                Process.Start(new ProcessStartInfo("https://developer.microsoft.com/microsoft-edge/webview2/") { UseShellExecute = true });
+            return;
+        }
+        Application.Run(new MainForm(env, Arg("--game")));
+    }
+}

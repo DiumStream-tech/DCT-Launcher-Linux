@@ -1,0 +1,257 @@
+using System.IO.Compression;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace DctLauncher;
+
+public sealed record Mod(string Id, string Folder, string Name, string Description, string Version, string Author,
+    bool On, bool ChangesCode, bool Approved, bool HasScript, string Problem, bool Blocked);
+
+/// <summary>What a ZIP would install. Shown before anything is copied.</summary>
+public sealed record ModZip(string Id, string Name, string Version, string Author, bool ChangesCode, bool HasScript, string Replaces);
+
+/// <summary>DCTMods/load_order.txt: one id per line, "-Id" is off, "#" starts a comment.</summary>
+public sealed class LoadOrder
+{
+    readonly string _file;
+    readonly List<string> _comments = [];
+    public List<(string Id, bool On)> Items { get; } = [];
+
+    public LoadOrder(string modsDir)
+    {
+        _file = Path.Combine(modsDir, "load_order.txt");
+        if (!File.Exists(_file))
+        {
+            _comments.Add("# DCT ModKit load order");
+            _comments.Add("# One mod id per line, loaded from top to bottom. \"-ModId\" turns a mod off.");
+            return;
+        }
+        foreach (var raw in File.ReadAllLines(_file))
+        {
+            var l = raw.Trim();
+            if (l.StartsWith('#')) _comments.Add(l);
+            else if (l != "")
+            {
+                var (id, on) = l[0] == '-' ? (l[1..].Trim(), false) : (l, true);
+                var i = Items.FindIndex(x => x.Id == id);
+                if (i < 0) Items.Add((id, on));
+                else if (!on) Items[i] = (id, false); // the ModKit lets "-Id" win
+            }
+        }
+    }
+
+    public int IndexOf(string id) => Items.FindIndex(x => x.Id == id);
+    public bool IsOn(string id) => IndexOf(id) is var i && (i < 0 || Items[i].On);
+
+    public void Set(string id, bool on)
+    {
+        var i = IndexOf(id);
+        if (i < 0) Items.Add((id, on)); else Items[i] = (id, on);
+    }
+
+    public void Save() => Util.WriteText(_file,
+        string.Join("\r\n", _comments.Concat(Items.Select(x => x.On ? x.Id : "-" + x.Id))) + "\r\n");
+}
+
+public sealed partial class ModFolder(Env env, Game game)
+{
+    const long MaxUnpacked = 256 * 1024 * 1024;
+    string ApprovalFile => Path.Combine(game.Mods, "code_patches.txt");
+
+    [GeneratedRegex("^[A-Za-z0-9_-]+$")] private static partial Regex IdPattern();
+
+    // Reading ---------------------------------------------------------------------
+
+    public List<Mod> List()
+    {
+        if (!Directory.Exists(game.Mods)) return [];
+        var order = new LoadOrder(game.Mods);
+        var approved = Approved();
+        var kit = Installer.ModKitState(game).Version;
+        var found = new List<(Mod Mod, List<string> Requires)>();
+        foreach (var dir in Directory.EnumerateDirectories(game.Mods))
+        {
+            var folder = Path.GetFileName(dir);
+            var file = Path.Combine(dir, "mod.json");
+            if (folder[0] is '_' or '.' || !File.Exists(file)) continue;
+            try
+            {
+                using var doc = JsonDocument.Parse(File.ReadAllText(file), Util.Lax);
+                var m = doc.RootElement;
+                var id = m.Str("id") ?? folder;
+                var patches = HasPatches(dir);
+                var problem = !IdPattern().IsMatch(id) ? "The id in its mod.json is not valid."
+                    : found.Any(x => x.Mod.Id == id) ? "Another mod uses the same id."
+                    : m.TryGetProperty("enabled", out var en) && en.ValueKind == JsonValueKind.False ? "Turned off in its mod.json."
+                    : m.Str("min_modkit") is { } min && kit != "" && Util.CompareVersions(kit, min) < 0
+                        ? $"Needs DCT ModKit {min} or newer." : "";
+                var requires = m.TryGetProperty("requires", out var rq) && rq.ValueKind == JsonValueKind.Object
+                    ? rq.EnumerateObject().Select(p => p.Name).ToList() : [];
+                found.Add((new Mod(id, folder, m.Str("name") ?? id, m.Str("description") ?? "", m.Str("version") ?? "0.0.0",
+                    m.Str("author") ?? "", order.IsOn(id) && problem == "" && (!patches || approved.Contains(id)),
+                    patches, approved.Contains(id), File.Exists(Path.Combine(dir, m.Str("main") ?? "main.lua")),
+                    problem, problem != ""), requires));
+            }
+            catch (Exception e) when (e is JsonException or IOException or InvalidOperationException)
+            {
+                found.Add((new Mod(folder, folder, folder, "", "", "", false, false, false, false, "Its mod.json can't be read.", true), []));
+            }
+        }
+        var on = found.Where(x => x.Mod.On).Select(x => x.Mod.Id).ToHashSet();
+        return [.. found.Select(x => x.Mod.On && x.Requires.FirstOrDefault(r => !on.Contains(r)) is { } r
+                ? x.Mod with { Problem = $"Needs the mod {r}, which is missing or off." } : x.Mod)
+            .OrderBy(m => order.IndexOf(m.Id) is var i && i < 0 ? int.MaxValue : i)
+            .ThenBy(m => m.Id.ToLowerInvariant(), StringComparer.Ordinal)];
+    }
+
+    static bool HasPatches(string dir) => Directory.Exists(Path.Combine(dir, "patches"))
+        && Directory.EnumerateFiles(Path.Combine(dir, "patches"), "*.json").Any();
+
+    HashSet<string> Approved() => !File.Exists(ApprovalFile) ? [] :
+        [.. File.ReadAllLines(ApprovalFile).Select(l => l.Trim()).Where(l => l != "" && l[0] != '#')];
+
+    public Mod Get(string id) => List().FirstOrDefault(m => m.Id == id) ?? throw new UserError("This mod is no longer installed.");
+    public string DirOf(Mod m) => Path.Combine(game.Mods, m.Folder);
+
+    // Changing --------------------------------------------------------------------
+
+    /// <summary>Turns a mod on or off. Mods that change game code need Approve first.</summary>
+    public void SetOn(string id, bool on)
+    {
+        env.RequireGameClosed();
+        var m = Get(id);
+        if (on && m.Blocked) throw new UserError($"{m.Name} can't be turned on. {m.Problem}");
+        if (on && m.ChangesCode && !m.Approved) throw new UserError($"{m.Name} needs your permission first.");
+        var order = new LoadOrder(game.Mods);
+        order.Set(id, on);
+        order.Save();
+    }
+
+    public void Approve(string id)
+    {
+        env.RequireGameClosed();
+        Get(id);
+        var lines = File.Exists(ApprovalFile) ? File.ReadAllLines(ApprovalFile).ToList()
+            : ["# Mods that may change game code in memory. One mod id per line."];
+        if (!lines.Any(l => l.Trim() == id)) Util.WriteText(ApprovalFile, string.Join("\r\n", lines.Append(id)) + "\r\n");
+    }
+
+    void Revoke(string id)
+    {
+        if (!File.Exists(ApprovalFile)) return;
+        var lines = File.ReadAllLines(ApprovalFile);
+        var kept = lines.Where(l => l.Trim() != id).ToArray();
+        if (kept.Length != lines.Length) Util.WriteText(ApprovalFile, string.Join("\r\n", kept) + "\r\n");
+    }
+
+    public void MoveUp(string id)
+    {
+        env.RequireGameClosed();
+        var ids = List().Select(m => m.Id).Distinct().ToList();
+        var i = ids.IndexOf(id);
+        if (i <= 0) return;
+        // Put every installed mod into the file in its current order, with these two swapped.
+        (ids[i - 1], ids[i]) = (ids[i], ids[i - 1]);
+        var order = new LoadOrder(game.Mods);
+        var on = ids.ToDictionary(x => x, order.IsOn);
+        order.Items.RemoveAll(x => on.ContainsKey(x.Id));
+        order.Items.InsertRange(0, ids.Select(x => (x, on[x])));
+        order.Save();
+    }
+
+    /// <summary>Moves the mod out of the game into "Removed mods", so nothing is lost.</summary>
+    public string Remove(string id)
+    {
+        env.RequireGameClosed();
+        var m = Get(id);
+        var target = Util.UniqueDir(env.RemovedDir, $"{m.Folder}-{Util.Stamp()}");
+        Util.CopyDir(DirOf(m), target);
+        Directory.Delete(DirOf(m), true);
+        Revoke(id);
+        var order = new LoadOrder(game.Mods);
+        if (order.Items.RemoveAll(x => x.Id == id) > 0) order.Save();
+        return target;
+    }
+
+    // Installing from a ZIP -------------------------------------------------------
+
+    public ModZip Inspect(string zipFile)
+    {
+        try
+        {
+            using var zip = ZipFile.OpenRead(zipFile);
+            var (prefix, manifest) = FindMod(zip);
+            using var s = manifest.Open();
+            using var doc = JsonDocument.Parse(s, Util.Lax);
+            var m = doc.RootElement;
+            var folder = prefix == "" ? "" : prefix.TrimEnd('/').Split('/')[^1];
+            var id = m.Str("id") ?? folder;
+            if (!IdPattern().IsMatch(id)) throw new UserError("This mod has no valid id in its mod.json.");
+            var files = zip.Entries.Where(e => e.Name != "" && e.FullName.StartsWith(prefix, StringComparison.Ordinal))
+                .Select(e => e.FullName[prefix.Length..]).ToList();
+            var old = List().FirstOrDefault(x => x.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+            return new ModZip(id, m.Str("name") ?? id, m.Str("version") ?? "0.0.0", m.Str("author") ?? "",
+                files.Any(f => f.StartsWith("patches/", StringComparison.OrdinalIgnoreCase)),
+                files.Any(f => f.EndsWith(".lua", StringComparison.OrdinalIgnoreCase)), old == null ? "" : old.Version == "" ? "unknown" : old.Version);
+        }
+        catch (Exception e) when (e is InvalidDataException or JsonException or IOException)
+        {
+            throw new UserError("This file is not a readable mod ZIP.");
+        }
+    }
+
+    static (string Prefix, ZipArchiveEntry Manifest) FindMod(ZipArchive zip)
+    {
+        var found = zip.Entries.Where(e => e.Name == "mod.json" && e.FullName.Count(c => c == '/') <= 2).ToList();
+        if (found.Count == 0) throw new UserError("This ZIP has no mod.json, so it is not a DCT ModKit mod.");
+        if (found.Count > 1) throw new UserError("This ZIP contains several mods. Install them one at a time.");
+        return (found[0].FullName[..^"mod.json".Length], found[0]);
+    }
+
+    /// <summary>Installs or updates a mod. config.json, the mod's place in the order and on/off are kept.</summary>
+    public Mod Install(string zipFile)
+    {
+        env.RequireGameClosed();
+        var info = Inspect(zipFile);
+        var old = List().FirstOrDefault(m => m.Id.Equals(info.Id, StringComparison.OrdinalIgnoreCase));
+        var target = Path.Combine(game.Mods, old?.Folder ?? info.Id);
+        if (old == null && Directory.Exists(target))
+            throw new UserError($"The folder DCTMods\\{info.Id} already exists but holds something else. Nothing was changed.");
+        Directory.CreateDirectory(game.Mods);
+        var staging = Util.UniqueDir(game.Mods, "_new-" + info.Id);
+        try
+        {
+            using (var zip = ZipFile.OpenRead(zipFile))
+            {
+                var (prefix, _) = FindMod(zip);
+                long total = 0;
+                foreach (var e in zip.Entries.Where(e => e.Name != "" && e.FullName.StartsWith(prefix, StringComparison.Ordinal)))
+                {
+                    if ((total += e.Length) > MaxUnpacked) throw new UserError("This mod is unusually large and was not installed.");
+                    var file = Installer.SafePath(staging, e.FullName[prefix.Length..]);
+                    Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                    e.ExtractToFile(file);
+                }
+            }
+            if (old != null)
+            {
+                var config = Path.Combine(target, "config.json");
+                if (File.Exists(config)) File.Copy(config, Path.Combine(staging, "config.json"), true);
+                Util.CopyDir(target, Util.UniqueDir(env.RemovedDir, $"{old.Folder}-{Util.Stamp()}"));
+            }
+            Util.SwapDir(staging, target);
+        }
+        catch (InvalidDataException) { throw new UserError("This ZIP is damaged. Nothing was installed."); }
+        finally { if (Directory.Exists(staging)) Directory.Delete(staging, true); }
+
+        // New game code needs a new permission.
+        if (info.ChangesCode) Revoke(info.Id);
+        if (old == null || info.ChangesCode)
+        {
+            var order = new LoadOrder(game.Mods);
+            order.Set(info.Id, !info.ChangesCode);
+            order.Save();
+        }
+        return Get(info.Id);
+    }
+}
