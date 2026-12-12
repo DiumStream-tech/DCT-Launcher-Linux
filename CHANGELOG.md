@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0 (pre-release)
+
+- **Get mods** also shows community mods from the approved projects in DCT-Mods (`sources.json`). New projects appear without a launcher update
+- Every mod shows its author. Before you install a community mod, the launcher tells you who made it
+- A download that contains a different mod than the one you chose is refused
+
 ## 0.1.1 (pre-release)
 
 - Fixed a possible crash at start, before the window appears

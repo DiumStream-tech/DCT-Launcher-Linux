@@ -3,7 +3,7 @@
 A Windows app that gets DataCenter Tycoon ready for mods and manages them. Unofficial community project.
 
 - Finds the game through Steam and installs UE4SS 4.0.0 and the [DCT ModKit](https://github.com/MajinBarx/DCTModKit)
-- Installs and updates mods from [DCT-Mods](https://github.com/MajinBarx/DCT-Mods), or from a ZIP you drop into the window
+- Installs and updates mods from [DCT-Mods](https://github.com/MajinBarx/DCT-Mods) and from approved community projects, or from a ZIP you drop into the window
 - Turns mods on and off, changes their order and removes them
 - Backs up and restores your saves
 - Helps you make mods: templates, value search, checks, log and ZIP packing
@@ -20,6 +20,14 @@ Needs 64-bit Windows 10 or 11 and the Steam version of DataCenter Tycoon.
 
 The app is not signed, so Windows may show "Windows protected your PC". Compare the checksum on the release page
 first, or build the app yourself. Then choose **More info** and **Run anyway**.
+
+## Community mods
+
+**Get mods** also shows mods from the community projects in [sources.json](https://github.com/MajinBarx/DCT-Mods/blob/main/sources.json).
+They are marked with "Community mod" and the author's name. A project is reviewed before it is added, but its later
+versions are not reviewed one by one. Mods can run their own code on your PC, so only install mods from people you trust.
+
+Want your mods in the launcher? See [how to add your repo](https://github.com/MajinBarx/DCT-Mods/blob/main/CONTRIBUTING.md).
 
 ## What it changes
 
@@ -47,6 +55,7 @@ dotnet run --project tests
 
 The tests use a made-up game folder in your temp directory and real downloads.
 To try the app without touching the real game: `DCT-Launcher.exe --game <folder> --data <folder>`.
+Add `--sources <file>` to use a local `sources.json` instead of the published one.
 
 The font Saira is licensed under the [SIL Open Font License](src/App/ui/OFL.txt).
 

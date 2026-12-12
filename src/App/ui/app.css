@@ -43,6 +43,7 @@ nav button[aria-current]{color:#fff;background:linear-gradient(160deg,var(--uv),
 .mod{display:flex;flex-direction:column;min-height:238px}
 .mod.on{border-color:var(--uv)}
 .mod h3{font-size:19px;flex:1}
+.mod .by{margin:2px 0 0;color:var(--dim);font-size:14px} .mod .by b{color:var(--lil)}
 .mod .desc{margin:4px 0 12px;color:var(--dim)}
 .mod .problem{margin:0 0 12px;color:var(--bad)}
 .more{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}

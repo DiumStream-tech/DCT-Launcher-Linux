@@ -20,10 +20,10 @@ sealed class Bridge
     string SettingsFile => Path.Combine(_env.DataDir, "game-folder.txt");
     public bool Busy => _busy > 0;
 
-    public Bridge(Env env, string? gamePath, Form window, Action<object> send)
+    public Bridge(Env env, string? gamePath, string? sourcesFile, Form window, Action<object> send)
     {
         (_env, _window, _send) = (env, window, send);
-        _releases = new Releases(env);
+        _releases = new Releases(env, null, sourcesFile);
         _backups = new Backups(env);
         _installer = new Installer(env, _releases, _backups);
         var saved = File.Exists(SettingsFile) ? File.ReadAllText(SettingsFile).Trim() : null;
@@ -90,9 +90,9 @@ sealed class Bridge
 
             case "install":
             {
-                var release = (await _releases.Mods(false)).FirstOrDefault(x => x.Id == a("mod")) ?? throw new UserError("This mod is no longer available on GitHub.");
+                var release = (await _releases.Mods(false)).Mods.FirstOrDefault(x => x.Id == a("mod")) ?? throw new UserError("This mod is no longer available on GitHub.");
                 _env.RequireGameClosed();
-                return Mods.Install(await _releases.Download(release));
+                return Mods.Install(await _releases.Download(release), release.Id);
             }
             case "toggle": Mods.SetOn(a("mod"), m.GetProperty("on").GetBoolean()); return null;
             case "approve":
@@ -135,7 +135,7 @@ sealed class Bridge
         if (_game is not { } g || !Game.IsGame(g.Root))
             return new { version, game = (string?)null, backups, running = false };
 
-        List<Release> store = [];
+        var store = new Store([], []);
         var kitLatest = "";
         var offline = "";
         try
@@ -155,7 +155,8 @@ sealed class Bridge
             modkit = kit,
             modkitUpdate = kit.State == "ok" && Util.CompareVersions(kitLatest, kit.Version) > 0 ? kitLatest : "",
             mods = Mods.List(),
-            store = store.Select(s => new { s.Id, s.Version, s.Title, s.Summary, s.Experimental }),
+            store = store.Mods.Select(s => new { s.Id, s.Version, s.Title, s.Summary, s.Experimental, s.Author, s.Repo, s.Community }),
+            missing = store.Missing,
             offline,
             backups,
             hasDump = Shop.HasDump,
@@ -181,9 +182,10 @@ sealed class Bridge
             case "backups": Directory.CreateDirectory(_env.BackupsDir); Shell(_env.BackupsDir); break;
             case "removed": Directory.CreateDirectory(_env.RemovedDir); Shell(_env.RemovedDir); break;
             case "guide": Shell("https://github.com/MajinBarx/DCTModKit#readme"); break;
+            case "addMods": Shell("https://github.com/MajinBarx/DCT-Mods/blob/main/CONTRIBUTING.md"); break;
             case "page":
-                var page = (await _releases.Mods(false)).FirstOrDefault(r => r.Id == mod)?.Page ?? "";
-                if (page.StartsWith("https://github.com/MajinBarx/", StringComparison.Ordinal)) Shell(page);
+                var r = (await _releases.Mods(false)).Mods.FirstOrDefault(r => r.Id == mod);
+                if (r != null && r.Page.StartsWith($"https://github.com/{r.Repo}/", StringComparison.OrdinalIgnoreCase)) Shell(r.Page);
                 break;
         }
     }

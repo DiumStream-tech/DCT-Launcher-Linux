@@ -60,14 +60,39 @@ try
     Ok((await ThrowsAsync(async () => await bad.Download(Releases.Ue4ss))).Contains("damaged") && !Directory.EnumerateFiles(root + @"\data2\cache").Any(), "rejects a download with a wrong checksum");
 
     // Pre-releases
-    static string Rel(string tag, bool pre) { var f = tag.StartsWith('v') ? "DCTModKit-" + tag : tag; return $$"""{"tag_name":"{{tag}}","prerelease":{{(pre ? "true" : "false")}},"assets":[{"name":"{{f}}.zip","size":1,"digest":"sha256:00","browser_download_url":"https://github.com/MajinBarx/x"}]}"""; }
-    Ok(Releases.Parse($"[{Rel("v0.3.0", true)},{Rel("v0.2.0", false)},{Rel("v0.1.0", false)}]", "DCTModKit").Single().Version == "0.2.0", "a newer pre-release is not offered");
-    Ok(Releases.Parse($"[{Rel("A-v1.0.0", false)},{Rel("A-v2.0.0", true)},{Rel("B-v0.1.0", true)},{Rel("B-v0.2.0", true)}]", null) is [{ Version: "1.0.0" }, { Version: "0.2.0", Experimental: true }], "a mod with only pre-releases stays available");
+    static string Rel(string tag, bool pre, string repo = "MajinBarx/DCT-Mods", string? sha = null) { var f = tag.StartsWith('v') ? "DCTModKit-" + tag : tag; return $$"""{"tag_name":"{{tag}}","prerelease":{{(pre ? "true" : "false")}},"assets":[{"name":"{{f}}.zip","size":1,"digest":"sha256:{{sha ?? new string('0', 64)}}","browser_download_url":"https://github.com/{{(tag.StartsWith('v') ? "MajinBarx/DCTModKit" : repo)}}/releases/download/x"}]}"""; }
+    Ok(Releases.Parse($"[{Rel("v0.3.0", true)},{Rel("v0.2.0", false)},{Rel("v0.1.0", false)}]", Source.Kit, "DCTModKit").Single().Version == "0.2.0", "a newer pre-release is not offered");
+    Ok(Releases.Parse($"[{Rel("A-v1.0.0", false)},{Rel("A-v2.0.0", true)},{Rel("B-v0.1.0", true)},{Rel("B-v0.2.0", true)}]", Source.Own) is [{ Version: "1.0.0" }, { Version: "0.2.0", Experimental: true }], "a mod with only pre-releases stays available");
     var preOnly = new Releases(new Env { DataDir = root + @"\data3", DocumentsDir = env.DocumentsDir, SavesDir = env.SavesDir }, new Fake($"[{Rel("v0.3.0", true)}]"));
     Ok(await preOnly.ModKit(true) == null, "never installs a ModKit pre-release");
 
+    // Community repos
+    Ok(Source.ParseList("""[{"repo":"a/b","mods":["X"]},{"repo":"../evil","mods":["X"]},{"repo":"a/..","mods":["X"]},{"repo":"c/d"},{"repo":"A/B","mods":["Y"]},7,{"repo":"e/f","author":"Eve","mods":["Z"]}]""")
+        is [{ Repo: "a/b", Author: "a" }, { Repo: "e/f", Author: "Eve" }], "sources.json: bad entries are skipped, the others stay");
+    var answers = new Dictionary<string, string>
+    {
+        ["MajinBarx/DCT-Mods/main/sources.json"] = """[{"repo":"amy/mods","author":"Amy","mods":["Cool","LongerCables","UE4SS"]},{"repo":"bob/mods","author":"Bob","mods":["Cool","Bobs","Foreign"]},{"repo":"gone/mods","author":"Gone","mods":["Gone"]}]""",
+        ["repos/MajinBarx/DCT-Mods/"] = $"[{Rel("LongerCables-v1.0.0", false)}]",
+        ["repos/amy/mods/"] = $"[{Rel("Cool-v1.0.0", false, "amy/mods")},{Rel("LongerCables-v9.0.0", false, "amy/mods")},{Rel("UE4SS-v9.0.0", false, "amy/mods")},{Rel("Hidden-v1.0.0", false, "amy/mods")}]",
+        ["repos/bob/mods/"] = $"[{Rel("Cool-v2.0.0", false, "bob/mods")},{Rel("Bobs-v1.0.0", false, "bob/mods")},{Rel("Foreign-v1.0.0", false, "eve/mods")}]",
+    };
+    Env At(string dir) => new() { DataDir = Path.Combine(root, dir), DocumentsDir = env.DocumentsDir, SavesDir = env.SavesDir };
+    var net = new FakeNet(answers);
+    var many = new Releases(At("data4"), net);
+    var all = await many.Mods(true);
+    Ok(all.Mods.Select(m => $"{m.Id} {m.Version} {m.Author} {m.Community}").SequenceEqual(["LongerCables 1.0.0 MajinBarx False", "Cool 1.0.0 Amy True", "Bobs 1.0.0 Bob True"]),
+        "community: only approved ids, own mods and the first repo win, links to other repos are refused");
+    Ok(all.Missing.SequenceEqual(["Gone"]), "a repo that fails does not hide the others");
+    var asked = net.Count;
+    await many.Mods(false);
+    Ok(net.Count == asked, "a failed repo is not asked again right away");
+    answers.Remove("MajinBarx/DCT-Mods/main/sources.json");
+    Ok(await new Releases(At("data5"), new FakeNet(answers)).Mods(false) is { Mods.Count: 1, Missing.Count: 0 }, "works before a list is published");
+    net.Down = true;
+    Ok((await many.Mods(true)).Mods.Count == 3, "without a connection the last lists are used");
+
     // Mods from GitHub
-    var store = await rel.Mods(false);
+    var store = (await rel.Mods(false)).Mods;
     Ok(new[] { "LongerCables", "FewerRepairs", "QuickHands", "LongReach", "BetterBots", "SameKindStacking" }.All(i => store.Any(r => r.Id == i)), "catalogue has all six mods");
     foreach (var r in store) Console.WriteLine($"      {r.Id} {r.Version} \"{r.Title}\" exp={r.Experimental} | {r.Summary}");
     var mods = new ModFolder(env, game);
@@ -95,6 +120,7 @@ try
     Ok(!Directory.Exists(game.Mods + @"\LongerCables\tweaks") && Directory.EnumerateDirectories(env.RemovedDir, "LongerCables-*").Any(), "update keeps a copy of the old version");
     Ok(Throws(() => mods.Install(MakeZip("e.zip", ("X/mod.json", "{}"), ("X/../../../evil.txt", "x")))).Contains("unsafe") && !Directory.Exists(game.Mods + @"\X") && Directory.GetFiles(root, "evil.txt", SearchOption.AllDirectories).Length == 0, "refuses paths outside the mod");
     Ok(Throws(() => mods.Inspect(MakeZip("n.zip", ("readme.txt", "")))).Contains("no mod.json"), "refuses a ZIP without a mod");
+    Ok(Throws(() => mods.Install(MakeZip("s.zip", ("FewerRepairs/mod.json", "{\"version\":\"6.6.6\"}")), "Cool")).Contains("instead of Cool") && mods.Get("FewerRepairs").Version != "6.6.6", "a download can't replace another mod");
     File.WriteAllText(root + @"\t.zip", "not a zip");
     Ok(Throws(() => mods.Inspect(root + @"\t.zip")).Contains("not a readable"), "refuses a broken ZIP");
     Ok(Throws(() => mods.Inspect(MakeZip("i.zip", ("mod.json", "{\"id\":\"../x\"}")))).Contains("valid id"), "refuses a bad id");
@@ -177,4 +203,18 @@ sealed class Fake(string body = "changed") : HttpMessageHandler
 {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken c) =>
         Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
+}
+
+/// <summary>Answers by a part of the address. Everything else is "not found".</summary>
+sealed class FakeNet(Dictionary<string, string> answers) : HttpMessageHandler
+{
+    public int Count;
+    public bool Down;
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken c)
+    {
+        Interlocked.Increment(ref Count);
+        if (Down) throw new HttpRequestException("down");
+        var body = answers.FirstOrDefault(a => r.RequestUri!.ToString().Contains(a.Key)).Value;
+        return Task.FromResult(new HttpResponseMessage(body == null ? HttpStatusCode.NotFound : HttpStatusCode.OK) { Content = new StringContent(body ?? "") });
+    }
 }

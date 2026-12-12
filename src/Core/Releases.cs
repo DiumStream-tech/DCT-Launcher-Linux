@@ -1,10 +1,41 @@
+using System.Collections.Concurrent;
+using System.Net;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace DctLauncher;
 
 public sealed record Release(string Id, string Version, string Title, string Summary, bool Experimental,
-    string Url, string Sha256, long Size, string Page);
+    string Url, string Sha256, long Size, string Page, string Repo = "", string Author = "", bool Community = false);
+
+/// <summary>A GitHub repo with mods. Mods: the only ids it may offer, or null for our own repos.</summary>
+public sealed record Source(string Repo, string Author, IReadOnlyList<string>? Mods = null)
+{
+    public static readonly Source Own = new("MajinBarx/DCT-Mods", "MajinBarx");
+    public static readonly Source Kit = new("MajinBarx/DCTModKit", "MajinBarx");
+
+    /// <summary>Reads sources.json. Entries that are not valid are left out, so one mistake never hides the others.</summary>
+    public static List<Source> ParseList(string json)
+    {
+        using var doc = JsonDocument.Parse(json, Util.Lax);
+        if (doc.RootElement.ValueKind != JsonValueKind.Array) throw new JsonException("sources.json must be a list.");
+        var list = new List<Source>();
+        foreach (var e in doc.RootElement.EnumerateArray())
+        {
+            var repo = e.Str("repo") ?? "";
+            if (!Regex.IsMatch(repo, @"^[A-Za-z0-9-]+/[A-Za-z0-9._-]+\z") || repo.Split('/')[1].Trim('.') == "") continue;
+            if (list.Any(s => s.Repo.Equals(repo, StringComparison.OrdinalIgnoreCase))) continue;
+            if (!e.TryGetProperty("mods", out var m) || m.ValueKind != JsonValueKind.Array) continue;
+            var mods = m.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToList();
+            var author = (e.Str("author") ?? "").Trim();
+            if (mods.Count > 0) list.Add(new Source(repo, author == "" ? repo.Split('/')[0] : author, mods));
+        }
+        return list;
+    }
+}
+
+/// <summary>All mods on offer. Missing: authors whose mods could not be loaded this time.</summary>
+public sealed record Store(List<Release> Mods, List<string> Missing);
 
 /// <summary>Release lists and downloads from GitHub. Nothing is used before its checksum matches.</summary>
 public sealed class Releases
@@ -16,45 +47,90 @@ public sealed class Releases
         "https://github.com/UE4SS-RE/RE-UE4SS/releases/tag/v4.0.0");
     public const string Ue4ssDllSha = "3843d81a8280096b0de3c750eebf15507e374c250dc551cbf07e7be7acc1e2ba";
 
+    // The approved community repos. Adding one there needs no new launcher version.
+    const string SourceList = "https://raw.githubusercontent.com/MajinBarx/DCT-Mods/main/sources.json";
     const long MaxDownload = 64 * 1024 * 1024;
+    static readonly TimeSpan Pause = TimeSpan.FromMinutes(5);
+    readonly string? _sourcesFile;
+    readonly ConcurrentDictionary<string, DateTime> _failed = new();
     readonly string _cache;
     readonly HttpClient _http;
 
-    public Releases(Env env, HttpMessageHandler? handler = null)
+    /// <param name="sourcesFile">A local sources.json to use instead of the published one, for testing.</param>
+    public Releases(Env env, HttpMessageHandler? handler = null, string? sourcesFile = null)
     {
+        _sourcesFile = sourcesFile;
         _cache = Path.Combine(env.DataDir, "cache");
         _http = handler == null ? new HttpClient() : new HttpClient(handler);
+        _http.MaxResponseContentBufferSize = 32 * 1024 * 1024;
         _http.Timeout = TimeSpan.FromMinutes(5);
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("DCT-Launcher");
     }
 
     /// <summary>The newest finished ModKit, or null. Every mod depends on it, so pre-releases are never offered.</summary>
     public async Task<Release?> ModKit(bool refresh) =>
-        Parse(await Fetch("DCTModKit", refresh), "DCTModKit").FirstOrDefault(r => !r.Experimental);
-    public async Task<List<Release>> Mods(bool refresh) => Parse(await Fetch("DCT-Mods", refresh), null);
+        Parse(await Fetch(Source.Kit, refresh), Source.Kit, "DCTModKit").FirstOrDefault(r => !r.Experimental);
 
-    async Task<string> Fetch(string repo, bool refresh)
+    /// <summary>Our own mods first, then the approved community repos. An id that is taken can't be offered again.</summary>
+    public async Task<Store> Mods(bool refresh)
     {
-        var file = Path.Combine(_cache, repo + ".json");
+        var mods = Parse(await Fetch(Source.Own, refresh), Source.Own);
+        var missing = new List<string>();
+        List<Source> sources = [];
+        try { sources = await Sources(refresh); }
+        catch (UserError) { missing.Add("the community"); }
+
+        var found = await Task.WhenAll(sources.Select(async s =>
+        {
+            // GitHub allows 60 requests per hour, so a repo that failed is not asked again right away.
+            try { return Parse(await Fetch(s, refresh, _failed.TryGetValue(s.Repo, out var t) && DateTime.UtcNow - t < Pause), s); }
+            catch (UserError) { return null; }
+        }));
+        var taken = new HashSet<string>(mods.Select(m => m.Id), StringComparer.OrdinalIgnoreCase) { "DCTModKit", "UE4SS" };
+        for (var i = 0; i < sources.Count; i++)
+            if (found[i] is { } list) mods.AddRange(list.Where(m => taken.Add(m.Id)));
+            else missing.Add(sources[i].Author);
+        return new Store(mods, missing);
+    }
+
+    async Task<List<Source>> Sources(bool refresh)
+    {
+        if (_sourcesFile == null)
+            return Source.ParseList(await Fetch("sources", SourceList, j => Source.ParseList(j), refresh, false, "[]"));
+        try { return Source.ParseList(File.ReadAllText(_sourcesFile)); }
+        catch (Exception e) when (e is IOException or JsonException) { throw new UserError("The local sources.json can't be read. " + e.Message); }
+    }
+
+    Task<string> Fetch(Source s, bool refresh, bool paused = false) =>
+        Fetch(s.Repo.Replace('/', '~'), $"https://api.github.com/repos/{s.Repo}/releases?per_page=100", j => Parse(j, s), refresh, paused);
+
+    async Task<string> Fetch(string name, string url, Action<string> check, bool refresh, bool paused, string? ifMissing = null)
+    {
+        var file = Path.Combine(_cache, name + ".json");
         var fresh = File.Exists(file) && DateTime.UtcNow - File.GetLastWriteTimeUtc(file) < TimeSpan.FromMinutes(15);
         if (fresh && !refresh) return File.ReadAllText(file);
+        if (paused && !refresh) return File.Exists(file) ? File.ReadAllText(file) : throw new UserError("Not asked again yet.");
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-            var json = await _http.GetStringAsync($"https://api.github.com/repos/MajinBarx/{repo}/releases?per_page=100", cts.Token);
-            Parse(json, null);
+            string json;
+            try { json = await _http.GetStringAsync(url, cts.Token); }
+            catch (HttpRequestException e) when (ifMissing != null && e.StatusCode == HttpStatusCode.NotFound) { json = ifMissing; }
+            check(json);
             Util.WriteText(file, json);
+            _failed.TryRemove(name.Replace('~', '/'), out _);
             return json;
         }
         catch (Exception e) when (e is HttpRequestException or OperationCanceledException or JsonException)
         {
+            _failed[name.Replace('~', '/')] = DateTime.UtcNow;
             if (File.Exists(file)) return File.ReadAllText(file);
             throw new UserError("GitHub can't be reached right now. Check your connection and try again.");
         }
     }
 
     /// <summary>Newest release per id; a pre-release only counts if there is no finished one. Tags are "Id-v1.2.3", or "v1.2.3" when the repo holds one thing (soleId).</summary>
-    public static List<Release> Parse(string json, string? soleId)
+    public static List<Release> Parse(string json, Source source, string? soleId = null)
     {
         var best = new Dictionary<string, Release>(StringComparer.OrdinalIgnoreCase);
         using var doc = JsonDocument.Parse(json);
@@ -63,25 +139,29 @@ public sealed class Releases
             var m = Regex.Match(r.Str("tag_name") ?? "", @"^(?:(?<id>[\w-]+)-)?v(?<v>\d+(\.\d+)*)$");
             var id = soleId ?? m.Groups["id"].Value;
             if (!m.Success || id == "" || (r.TryGetProperty("draft", out var d) && d.ValueKind == JsonValueKind.True)) continue;
+            if (source.Mods != null && !source.Mods.Contains(id, StringComparer.OrdinalIgnoreCase)) continue;
             var version = m.Groups["v"].Value;
             foreach (var a in r.GetProperty("assets").EnumerateArray())
             {
                 var digest = a.Str("digest") ?? "";
                 var url = a.Str("browser_download_url") ?? "";
-                if (a.Str("name") != $"{id}-v{version}.zip" || !digest.StartsWith("sha256:") ||
-                    !url.StartsWith("https://github.com/MajinBarx/", StringComparison.Ordinal)) continue;
+                if (a.Str("name") != $"{id}-v{version}.zip" || !Regex.IsMatch(digest, @"^sha256:[0-9a-fA-F]{64}\z") ||
+                    !url.StartsWith($"https://github.com/{source.Repo}/releases/download/", StringComparison.OrdinalIgnoreCase)) continue;
                 var pre = r.TryGetProperty("prerelease", out var p) && p.ValueKind == JsonValueKind.True;
                 if (best.TryGetValue(id, out var old) &&
                     (old.Experimental == pre ? Util.CompareVersions(old.Version, version) >= 0 : pre)) continue;
                 var title = Regex.Replace(r.Str("name") ?? id, @"\s*[-–]?\s*v?\d+\.\d+(\.\d+)?.*$", "").Trim();
                 var summary = (r.Str("body") ?? "").Split('\n').Select(l => l.Trim())
                     .FirstOrDefault(l => l.Length > 0 && char.IsLetter(l[0])) ?? "";
-                best[id] = new Release(id, version, title == "" ? id : title, summary,
-                    pre, url, digest[7..].ToLowerInvariant(), a.GetProperty("size").GetInt64(), r.Str("html_url") ?? "");
+                best[id] = new Release(id, version, Short(title == "" ? id : title, 60), Short(summary, 240),
+                    pre, url, digest[7..].ToLowerInvariant(), a.GetProperty("size").GetInt64(), r.Str("html_url") ?? "",
+                    source.Repo, source.Author, source.Mods != null);
             }
         }
         return [.. best.Values];
     }
+
+    static string Short(string s, int max) => s.Length <= max ? s : s[..(max - 1)].TrimEnd() + "…";
 
     public async Task<string> Download(Release r)
     {

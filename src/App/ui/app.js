@@ -101,7 +101,14 @@ function toggle(m) {
   () => act(() => call("approve", { mod: m.id }), (saved) => (saved ? "Saves backed up. " : "") + nameOf(m) + " turned on"));
   act(() => call("toggle", { mod: m.id, on: true }), nameOf(m) + " turned on");
 }
-const installMod = (r) => act(() => call("install", { mod: r.id }), (m) => nameOf(r) + (m.on ? " installed and turned on" : " installed. Turn it on under My mods."));
+function installMod(r) {
+  if (!r.community || S.mods.some((m) => m.id === r.id)) return install(r);
+  ask(`Install ${nameOf(r)}?`, [
+    `This is a community mod by ${r.author}, not by MajinBarx. The project is on the launcher's list, but new versions are not reviewed one by one.`,
+    "Mods can run their own code on your PC when the game starts. Only install mods from people you trust."],
+  "Install mod", "Cancel", () => install(r));
+}
+const install = (r) => act(() => call("install", { mod: r.id }), (m) => nameOf(r) + (m.on ? " installed and turned on" : " installed. Turn it on under My mods."));
 function removeMod(m) {
   ask("Remove " + nameOf(m) + "?", ["The mod is moved to the folder Removed mods, so you can bring it back. What you built with it stays in your save."],
     "Remove mod", "Keep it", () => act(() => call("remove", { mod: m.id }), nameOf(m) + " removed"));
@@ -153,12 +160,14 @@ function pageMods() {
 }
 function pageGet() {
   return h("div", {},
-    h("div.head", {}, h("p", {}, "The DCT-Mods collection by MajinBarx on GitHub. Every download is checked before it is installed."),
+    h("div.head", {}, h("p", {}, "Mods by MajinBarx and community modders on GitHub. A download is only installed if its checksum is right."),
+      btn("link", "Add your own mods", () => run("open", { what: "addMods" })),
       btn("alt", "Look for new mods", () => act(() => call("state", { refresh: true }), "Mod list is up to date"))),
     S.offline && h("div.note", {}, h("p", {}, S.offline)),
-    h("div.grid.store", {}, [...S.store].sort((a, b) => a.experimental - b.experimental || nameOf(a).localeCompare(nameOf(b))).map((r) => {
+    S.missing.length > 0 && h("div.note", {}, h("p", {}, `Mods by ${S.missing.join(", ")} could not be loaded. Try again later.`)),
+    h("div.grid.store", {}, [...S.store].sort((a, b) => a.community - b.community || a.experimental - b.experimental || nameOf(a).localeCompare(nameOf(b))).map((r) => {
       const have = S.mods.find((m) => m.id === r.id), up = have && newer(r.version, have.version);
-      return h("section.card.mod", {}, h("div", {}, h("h3", {}, nameOf(r))), h("p.desc", {}, INFO[r.id]?.desc ?? r.summary), bars(r.id),
+      return h("section.card.mod", {}, h("div", {}, h("h3", {}, nameOf(r)), h("p.by", {}, r.community && h("b", {}, "Community mod "), "by " + r.author)), h("p.desc", {}, INFO[r.id]?.desc ?? r.summary), bars(r.id),
         h("div.foot", {}, have && !up ? h("span", {}, "Installed") : btn("btn", up ? "Update" : "Install", () => installMod(r), { "aria-label": (up ? "Update " : "Install ") + nameOf(r) }),
           h("button.link", { type: "button", "aria-label": "Details about " + nameOf(r), onclick: () => run("open", { what: "page", mod: r.id }) }, "Details"),
           h("span.small.dim", {}, (r.experimental ? "Experimental, v" : "v") + r.version)));

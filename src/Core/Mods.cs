@@ -223,10 +223,13 @@ public sealed partial class ModFolder(Env env, Game game)
     }
 
     /// <summary>Installs or updates a mod. config.json, the mod's place in the order and on/off are kept.</summary>
-    public Mod Install(string zipFile)
+    /// <param name="expectedId">The id the player chose. A ZIP with another mod inside is refused.</param>
+    public Mod Install(string zipFile, string? expectedId = null)
     {
         env.RequireGameClosed();
         var info = Inspect(zipFile);
+        if (expectedId != null && info.Id != expectedId)
+            throw new UserError($"This download contains the mod {info.Id} instead of {expectedId}. Nothing was installed.");
         var old = List().FirstOrDefault(m => m.Id.Equals(info.Id, StringComparison.OrdinalIgnoreCase));
         var target = Path.Combine(game.Mods, old?.Folder ?? info.Id);
         if (old == null && Directory.Exists(target))
