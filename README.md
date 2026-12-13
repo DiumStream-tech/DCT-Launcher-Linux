@@ -30,7 +30,7 @@ something goes wrong, you keep your current version. Older launchers have to be 
 ## Community mods
 
 **Get mods** also shows mods from the community projects in [sources.json](https://github.com/MajinBarx/DCT-Mods/blob/main/sources.json).
-They are marked with "Community mod" and the author's name. A project is reviewed before it is added, but its later
+They are marked with "Community" and the author's name. A project is reviewed before it is added, but its later
 versions are not reviewed one by one. Mods can run their own code on your PC, so only install mods from people you trust.
 
 Want your mods in the launcher? See [how to add your repo](https://github.com/MajinBarx/DCT-Mods/blob/main/CONTRIBUTING.md).
@@ -45,7 +45,7 @@ and translate the right side. The tests report missing texts.
 
 ## Mod settings
 
-Mods can offer settings, such as the language or a key. If a mod has some, its card shows **Settings**.
+Mods can offer settings, such as the language or a key. Choose a mod under **My mods** to see them. Changes are saved at once.
 Modders describe them in `mod.json`: see [Settings for players](https://github.com/MajinBarx/DCTModKit#settings-for-players).
 
 ## What it changes

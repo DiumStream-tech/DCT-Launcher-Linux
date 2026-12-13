@@ -21,7 +21,9 @@ const KINDS = [["values", T("Change values"), T("Prices, times, distances. No co
   ["patch", T("Change a fixed rule"), T("Code patches, for experts.")]];
 
 const $ = (id) => document.getElementById(id);
-const ui = { tab: "mods", open: null, setup: false, step: -1, busy: false, name: null, kind: "values", work: "" };
+const ui = { tab: "mods", sel: null, filter: "all", query: "", had: [], set: null, step: -1, busy: false, name: null, kind: "values", work: "" };
+// With enough room the details stand next to the list, otherwise below the chosen mod.
+const wide = matchMedia("(min-width:1100px)");
 let S = null;
 
 // Talking to the app ------------------------------------------------------------
@@ -57,6 +59,7 @@ function speak(language) {
 }
 async function load(refresh = false) {
   S = await call("state", { refresh }); render();
+  await loadSettings();
   if (S.updated) say(t("DCT Launcher was updated to {0}", S.version));
 }
 // Runs a change, shows the result and reloads what is on disk.
@@ -84,7 +87,7 @@ function h(tag, props = {}, ...kids) {
     else if (k === "width") el.style.width = v;
     else el.setAttribute(k, v === true ? "" : v);
   }
-  el.append(...kids.flat().filter((x) => x != null && x !== false));
+  el.append(...kids.flat(Infinity).filter((x) => x != null && x !== false && x !== ""));
   return el;
 }
 const fill = (el, ...kids) => el.replaceChildren(...kids.flat(Infinity).filter(Boolean));
@@ -123,7 +126,7 @@ function installMod(r) {
     t("Mods can run their own code on your PC when the game starts. Only install mods from people you trust.")],
   t("Install mod"), t("Cancel"), () => install(r));
 }
-const install = (r) => act(() => call("install", { mod: r.id }), (m) => (m.on ? t("{0} installed and turned on", nameOf(r)) : t("{0} installed. Turn it on under My mods.", nameOf(r))));
+const install = (r, had = S.mods.some((m) => m.id === r.id)) => act(() => call("install", { mod: r.id }), (m) => (m.on ? had ? t("{0} updated", nameOf(r)) : t("{0} installed and turned on", nameOf(r)) : t("{0} installed. Turn it on under My mods.", nameOf(r))));
 function removeMod(m) {
   ask(t("Remove {0}?", nameOf(m)), [t("The mod is moved to the folder Removed mods, so you can bring it back. What you built with it stays in your save.")],
     t("Remove mod"), t("Keep it"), () => act(() => call("remove", { mod: m.id }), t("{0} removed", nameOf(m))));
@@ -149,46 +152,54 @@ function snap(s, text) {
   if (s.step) n = s.min + Math.min(Math.round((n - s.min) / s.step), Math.floor((s.max - s.min) / s.step + 1e-6)) * s.step;
   return +n.toPrecision(12);
 }
-function control(s, i, values) {
-  const id = "set" + i, common = { id, "aria-describedby": s.help || s.notAllowed ? id + "h" : null };
-  const put = (v) => { values[s.key] = v; };
+function control(s, i, save) {
+  const id = "set" + i, common = { id, "data-k": id, disabled: ui.busy || S.running, "aria-describedby": s.help || s.notAllowed ? id + "h" : null };
+  let now = s.current;
   if (s.type === "bool") {
     const word = document.createTextNode("");
-    const el = h("button.switch", { ...common, type: "button", "aria-labelledby": id + "l", onclick: () => show(!values[s.key]) }, word, h("i"));
-    const show = (v) => { put(v); word.data = v ? t("On") : t("Off"); el.setAttribute("aria-pressed", String(v)); };
+    const el = h("button.switch", { ...common, type: "button", "aria-labelledby": id + "l", onclick: () => { show(!now); save(now); } }, word, h("i"));
+    const show = (v) => { now = v; word.data = v ? t("On") : t("Off"); el.setAttribute("aria-pressed", String(v)); };
     return { el, show };
   }
   if (s.type === "number") {
-    const range = h("input", { type: "range", min: s.min, max: s.max, step: s.step ?? "any", tabindex: "-1", "aria-hidden": "true", oninput: (e) => show(snap(s, e.target.value)) });
+    const range = h("input", { type: "range", min: s.min, max: s.max, step: s.step ?? "any", tabindex: "-1", "aria-hidden": "true", disabled: common.disabled,
+      oninput: (e) => show(snap(s, e.target.value)), onchange: () => save(now) });
     const box = h("input", { ...common, type: "text", inputmode: "decimal", autocomplete: "off",
-      oninput: (e) => { const v = snap(s, e.target.value); if (v != null) { put(v); range.value = v; } },
-      onchange: (e) => show(snap(s, e.target.value) ?? values[s.key]) });
-    const show = (v) => { put(v); range.value = v; box.value = decimal(v); };
+      oninput: (e) => { const v = snap(s, e.target.value); if (v != null) range.value = v; },
+      onchange: (e) => { show(snap(s, e.target.value) ?? now); save(now); } });
+    const show = (v) => { now = v; range.value = v; box.value = decimal(v); };
     return { el: h("div.num", {}, range, box, s.unit && h("span", {}, s.unit)), show };
   }
-  const el = h("select", { ...common, onchange: () => put(s.options[el.selectedIndex].value) }, s.options.map((o) => h("option", {}, o.label)));
-  return { el, show: (v) => { put(v); el.selectedIndex = s.options.findIndex((o) => same(o.value, v)); } };
+  const el = h("select", { ...common, onchange: () => save(s.options[el.selectedIndex].value) }, s.options.map((o) => h("option", {}, o.label)));
+  return { el, show: (v) => { el.selectedIndex = s.options.findIndex((o) => same(o.value, v)); } };
 }
-async function editSettings(m) {
-  let list;
-  try { list = await call("settings", { mod: m.id }); } catch (e) { return say(e.message, true); }
-  const values = {}, error = h("p.bad", { role: "alert" });
-  const rows = list.map((s, i) => {
-    const c = control(s, i, values), id = "set" + i;
-    c.show(s.current);
-    return { s, c, el: h("div.set", {}, h("div", {}, h(s.type === "bool" ? "b" : "label", { id: id + "l", for: s.type === "bool" ? null : id }, s.label),
-      (s.help || s.notAllowed) && h("div", { id: id + "h" }, s.help && h("p", {}, s.help),
-        s.notAllowed && h("p.bad", {}, t("It is set to {0} now, which this mod does not allow. Saving changes that.", s.notAllowed)))), c.el) };
-  });
-  const save = async () => {
-    buttons.forEach((b) => { b.disabled = true; });
-    try { await call("saveSettings", { mod: m.id, values }); close(); say(t("Settings of {0} saved", nameOf(m))); }
-    catch (e) { error.textContent = e.message; buttons.forEach((b) => { b.disabled = false; }); }
-  };
-  const buttons = [h("button.btn", { type: "button", onclick: save, disabled: S.running }, t("Save settings")), h("button.alt", { type: "button", onclick: close }, t("Cancel")),
-    h("button.link", { type: "button", onclick: () => rows.forEach((r) => r.c.show(r.s.default)) }, t("Use default values"))];
-  dialog("mid", t("{0} settings", nameOf(m)), h("p.dim", {}, S.running ? t("Close the game to change settings.") : t("Changes work the next time you start the game.")),
-    h("div.sets", {}, rows.map((r) => r.el)), error, h("div.row", {}, buttons));
+async function loadSettings() {
+  const m = ui.tab === "mods" && S.mods?.find((x) => x.id === ui.sel);
+  if (!m || !m.hasSettings) return;
+  const set = { id: m.id, list: [], error: "" };
+  try { set.list = await call("settings", { mod: m.id }); } catch (e) { set.error = e.message; }
+  if (ui.sel !== m.id || JSON.stringify(set) === JSON.stringify(ui.set)) return;
+  ui.set = set; render();
+}
+async function saveSettings(m, values) {
+  try { await call("saveSettings", { mod: m.id, values }); say(t("Settings of {0} saved", nameOf(m))); }
+  catch (e) { ui.set = null; say(e.message, true); }
+  await loadSettings();
+}
+function settingsOf(m) {
+  if (!m.hasSettings || ui.set?.id !== m.id) return null;
+  const { list, error } = ui.set;
+  return h("section", {}, h("h3", {}, t("Settings")), error ? h("p.bad", {}, error) : [
+    list.map((s, i) => {
+      const c = control(s, i, (v) => { if (s.notAllowed || !same(v, s.current)) saveSettings(m, { [s.key]: v }); }), id = "set" + i;
+      c.show(s.current);
+      return h("div.set", {}, h("div", {}, h(s.type === "bool" ? "b" : "label", { id: id + "l", for: s.type === "bool" ? null : id }, s.label),
+        (s.help || s.notAllowed) && h("div", { id: id + "h" }, s.help && h("p", {}, s.help),
+          s.notAllowed && h("p.bad", {}, t("It is set to {0} now, which this mod does not allow. Choose a new value, or use the default values.", s.notAllowed)))), c.el);
+    }),
+    h("p.dim", {}, S.running ? t("Close the game to change settings.") : t("Changes work the next time you start the game.")),
+    list.some((s) => s.notAllowed || !same(s.current, s.default)) && btn("link", t("Use default values"), () => ask(t("Use default values for {0}?", nameOf(m)), [t("Your own values for this mod are replaced.")],
+      t("Use default values"), t("Cancel"), () => saveSettings(m, Object.fromEntries(list.map((s) => [s.key, s.default])))), { disabled: ui.busy || S.running })]);
 }
 async function updateLauncher() {
   if (ui.busy) return;
@@ -197,65 +208,128 @@ async function updateLauncher() {
   try { await call("updateLauncher"); }
   catch (e) { ui.busy = ui.updating = false; render(); say(e.message, true); }
 }
-const setup = () => { ui.step = 0; act(() => call("setup").catch((e) => { ui.step = -1; throw e; }), t("Mod support is installed")); };
+const setup = () => { if (ui.busy) return; ui.step = 0; act(() => call("setup").finally(() => { ui.step = -1; }), t("Mod support is installed")); };
+const removeSupport = () => ask(t("Remove mod support?"), [
+  t("Mods stop working until you install it again. Your mods and their settings stay in the game folder, and your saves are not touched."),
+  t("UE4SS is only removed if this launcher installed it and no other mods use it.")], t("Remove mod support"), t("Keep it"),
+() => act(() => call("removeSupport"), (ue) => (ue ? t("DCT ModKit and UE4SS removed") : t("DCT ModKit removed. UE4SS stays."))));
+function updateAll(list) {
+  if (list.length === 1) return installMod(list[0]);
+  act(async () => {
+    const off = [];
+    for (const r of list) {
+      const before = S.mods.find((m) => m.id === r.id).on, m = await call("install", { mod: r.id });
+      if (before && !m.on) off.push(nameOf(m));
+    }
+    return off;
+  }, (off) => t("{0} mods updated", list.length) + (off.length ? ". " + t("Turn on again: {0}", off.join(", ")) : ""));
+}
 
 // Pages --------------------------------------------------------------------------
+const head = (title, text, ...controls) => h("div.head", {}, h("div", {}, h("h1", {}, title), text && h("p.dim", {}, text)), controls);
+const descOf = (m) => (INFO[m.id] ? t(INFO[m.id].desc) : m.description ?? m.summary);
+const storeOf = (m) => S.store.find((r) => r.id === m.id);
+const updateOf = (m) => { const r = storeOf(m); return r && newer(r.version, m.version) ? r : null; };
 function bars(id) {
   const b = INFO[id]?.bar;
-  if (!b) return h("div.spacer");
-  return h("div.cmp", {}, h("span.lab", {}, t(b[0])), h("i", { width: b[1] + "%" }), h("span", {}, t(b[2])), h("i.new", { width: b[3] + "%" }), h("b", {}, t(b[4])));
+  return b && h("div.cmp", {}, h("span.lab", {}, t(b[0])), h("i", { width: b[1] + "%" }), h("span", {}, t(b[2])), h("i.new", { width: b[3] + "%" }), h("b", {}, t(b[4])));
 }
-function modCard(m, i) {
-  const open = ui.open === m.id, up = S.store.find((r) => r.id === m.id && newer(r.version, m.version));
-  return h("section.card.mod" + (m.on ? ".on" : ""), {},
-    h("div.row", {}, h("h3", {}, nameOf(m)), m.blocked ? null
-      : h("button.switch", { type: "button", "aria-pressed": String(m.on), "aria-label": t("Use {0}", nameOf(m)), disabled: ui.busy, "data-k": "t" + m.id, onclick: () => toggle(m) }, m.on ? t("On") : t("Off"), h("i"))),
-    h("p.desc", {}, INFO[m.id] ? t(INFO[m.id].desc) : m.description),
-    m.problem && h("p.problem", {}, m.problem),
-    open && h("div.more", {},
-      i > 0 && btn("alt", t("Load earlier"), () => act(() => call("up", { mod: m.id }), t("{0} loads earlier", nameOf(m))), { "data-k": "u" + m.id }),
-      btn("alt", t("Open folder"), () => run("open", { what: "mod", mod: m.id })),
-      btn("alt", t("Remove"), () => removeMod(m))),
-    bars(m.id),
-    h("div.foot", {},
-      h("button.link", { type: "button", "aria-expanded": String(open), "data-k": "o" + m.id, onclick: () => { ui.open = open ? null : m.id; render(); } }, open ? t("Close") : t("Options")),
-      m.hasSettings && btn("link", t("Settings"), () => editSettings(m), { "data-k": "s" + m.id, "aria-label": t("Settings of {0}", nameOf(m)) }),
-      up && btn("link", t("Update to {0}", up.version), () => installMod(up)),
-      h("span.small.dim", {}, t("Loads {0}", ordinal(i + 1)) + (m.version ? ", v" + m.version : ""))));
+function pick(id) {
+  ui.sel = ui.sel === id && !wide.matches ? null : id;
+  render(); loadSettings();
+}
+// Search, filters, one row per mod and the details of the chosen one. Used by My mods and Get mods.
+function modList(mods, filters, row, details) {
+  const words = ui.query.trim().toLowerCase();
+  const fits = filters.find(([id]) => id === ui.filter)?.[2] ?? (() => true);
+  const shown = mods.filter((m) => fits(m) && (nameOf(m) + " " + descOf(m) + " " + (m.author ?? "")).toLowerCase().includes(words));
+  if (wide.matches && !mods.some((m) => m.id === ui.sel)) ui.sel = shown[0]?.id ?? null;
+  const panel = (m) => h("article.panel", { "aria-label": t("Details about {0}", nameOf(m)), "data-scroll": m.id }, details(m));
+  const chosen = mods.find((m) => m.id === ui.sel);
+  return [
+    h("div.tools", {}, filters.length > 1 && filters.map(([id, label, test]) => h("button.chip", { type: "button", "aria-pressed": String(ui.filter === id), "data-k": "f" + id, onclick: () => { ui.filter = id; render(); } }, label + " " + mods.filter(test).length)),
+      h("input", { type: "text", "aria-label": t("Search mods"), placeholder: t("Search mods"), value: ui.query, spellcheck: "false", "data-k": "query", oninput: (e) => { ui.query = e.target.value; render(); } })),
+    h("div.split", {},
+      h("div.list", {}, shown.map((m) => {
+        const r = row(m), sel = m.id === ui.sel;
+        return [h("div.item" + (sel ? ".sel" : "") + (r.off ? ".off" : ""), {},
+          h("button.pick", { type: "button", "aria-pressed": wide.matches ? String(sel) : null, "aria-expanded": wide.matches ? null : String(sel), "data-k": "p" + m.id, onclick: () => pick(m.id) },
+            r.no && h("span.no", {}, r.no), h("span.t", {}, h("b", {}, nameOf(m)), h(m.problem ? "span.d.bad" : "span.d", {}, m.problem || descOf(m)))),
+          r.tag && h("span.tag" + (r.strong ? "" : ".grey"), {}, r.tag), r.control), sel && !wide.matches && panel(m)];
+      }).flat(), shown.length === 0 && h("div.empty", {}, h("p", {}, t("No mod matches.")), h("button.link", { type: "button", onclick: () => { ui.query = ""; ui.filter = "all"; render(); } }, t("Show all")))),
+      wide.matches && chosen && panel(chosen))];
 }
 const newer = (a, b) => { const x = a.split("."), y = b.split("."); for (let i = 0; i < 3; i++) { const d = (parseInt(x[i]) || 0) - (parseInt(y[i]) || 0); if (d) return d > 0; } return false; };
-const ordinal = (n) => L.shown !== "en" ? n : n + (n % 100 > 10 && n % 100 < 14 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th");
 
 function pageMods() {
-  return h("div.grid", {}, S.mods.map(modCard),
-    h("div.add", {}, h("h3", {}, t("Add a mod")), h("p", {}, t("Drop a ZIP anywhere in this window")),
-      h("div.row", {}, btn("btn", t("Browse mods"), () => go("get")), btn("alt", t("Choose a ZIP"), () => zip(call("pickZip"))))));
+  const choose = btn("alt", t("Choose a ZIP"), () => zip(call("pickZip")));
+  if (S.mods.length === 0) return [head(t("My mods"), null, choose),
+    h("div.empty.box", {}, h("h2", {}, t("You have no mods yet")), h("p", {}, t("Choose one from the list, or drop a ZIP anywhere in this window.")), btn("btn", t("Get mods"), () => go("get")))];
+  const ups = S.mods.map(updateOf).filter(Boolean), order = S.mods;
+  return [head(t("My mods"), t("Mods load from top to bottom. To add one, drop its ZIP anywhere in this window."), choose),
+    ups.length > 0 && h("div.note.up", {}, h("p", {}, h("b", {}, ups.length === 1 ? t("1 update:") : t("{0} updates:", ups.length)), " " + ups.map((r) => nameOf(r) + " " + r.version).join(", ")),
+      btn("btn", ups.length === 1 ? t("Update") : t("Update all"), () => updateAll(ups), { disabled: ui.busy || S.running })),
+    modList(order, [["all", t("All"), () => true], ["on", t("On"), (m) => m.on], ["off", t("Off"), (m) => !m.on]], (m) => {
+      const up = updateOf(m);
+      return { no: order.indexOf(m) + 1, off: !m.on, strong: !!up, tag: up ? t("New version") : storeOf(m)?.experimental && t("Experimental"),
+        control: !m.blocked && h("button.switch", { type: "button", "aria-pressed": String(m.on), "aria-label": t("Use {0}", nameOf(m)), disabled: ui.busy || S.running, "data-k": "t" + m.id, onclick: () => toggle(m) }, h("i")) };
+    }, (m) => {
+      const i = order.indexOf(m), up = updateOf(m), off = { disabled: ui.busy || S.running };
+      // Moving down is the next mod moving up.
+      const move = (other, text, key) => btn("alt", text, () => act(() => call("up", { mod: other }), text === t("Load earlier") ? t("{0} loads earlier", nameOf(m)) : t("{0} loads later", nameOf(m))), { ...off, "data-k": key });
+      return [h("div", {}, h("h2", {}, nameOf(m)), h("p.dim", {}, [m.author && t("by {0}", m.author), m.version && t("version {0}", m.version)].filter(Boolean).join(", "))),
+        m.problem && h("p.bad", {}, m.problem), descOf(m) && h("p", {}, descOf(m)), bars(m.id),
+        up && btn("btn", t("Update to {0}", up.version), () => installMod(up), off),
+        settingsOf(m),
+        order.length > 1 && h("section", {}, h("h3", {}, t("Load order: place {0}", i + 1)), h("div.row", {},
+          i > 0 && move(m.id, t("Load earlier"), "earlier"), i < order.length - 1 && move(order[i + 1].id, t("Load later"), "later"))),
+        h("section", {}, h("div.row", {}, btn("alt", t("Open folder"), () => run("open", { what: "mod", mod: m.id })), btn("alt.bad", t("Remove"), () => removeMod(m), off)))];
+    })];
 }
 function pageGet() {
-  return h("div", {},
-    h("div.head", {}, h("p", {}, t("Mods by MajinBarx and community modders on GitHub. A download is only installed if its checksum is right.")),
-      btn("link", t("Add your own mods"), () => run("open", { what: "addMods" })),
-      btn("alt", t("Look for new mods"), () => act(() => call("state", { refresh: true }), t("Mod list is up to date")))),
+  const mods = [...S.store].sort((a, b) => ui.had.includes(a.id) - ui.had.includes(b.id) || a.community - b.community || a.experimental - b.experimental || nameOf(a).localeCompare(nameOf(b)));
+  const state = (r) => { const have = S.mods.find((m) => m.id === r.id); return { up: have && newer(r.version, have.version), have }; };
+  const button = (r, up, key) => btn("btn", up ? t("Update") : t("Install"), () => installMod(r), { "data-k": key + r.id, disabled: ui.busy || S.running, "aria-label": up ? t("Update {0}", nameOf(r)) : t("Install {0}", nameOf(r)) });
+  return [head(t("Get mods"), t("From GitHub. A download is only installed if its checksum is right."),
+    btn("link", t("Add your own mods"), () => run("open", { what: "addMods" })),
+    btn("alt", t("Look for new mods"), () => act(() => call("state", { refresh: true }), t("Mod list is up to date")))),
     S.offline && h("div.note", {}, h("p", {}, S.offline)),
     S.missing.length > 0 && h("div.note", {}, h("p", {}, t("Mods by {0} could not be loaded. Try again later.", S.missing.join(", ")))),
-    h("div.grid.store", {}, [...S.store].sort((a, b) => a.community - b.community || a.experimental - b.experimental || nameOf(a).localeCompare(nameOf(b))).map((r) => {
-      const have = S.mods.find((m) => m.id === r.id), up = have && newer(r.version, have.version);
-      return h("section.card.mod", {}, h("div", {}, h("h3", {}, nameOf(r)), h("p.by", {}, r.community && h("b", {}, t("Community mod") + " "), t("by {0}", r.author))), h("p.desc", {}, INFO[r.id] ? t(INFO[r.id].desc) : r.summary), bars(r.id),
-        h("div.foot", {}, have && !up ? h("span", {}, t("Installed")) : btn("btn", up ? t("Update") : t("Install"), () => installMod(r), { "aria-label": up ? t("Update {0}", nameOf(r)) : t("Install {0}", nameOf(r)) }),
-          h("button.link", { type: "button", "aria-label": t("Details about {0}", nameOf(r)), onclick: () => run("open", { what: "page", mod: r.id }) }, t("Details")),
-          h("span.small.dim", {}, (r.experimental ? t("Experimental") + ", v" : "v") + r.version)));
-    })));
+    mods.length > 0 && modList(mods, mods.some((r) => r.community) ? [["all", t("All"), () => true], ["own", "MajinBarx", (r) => !r.community], ["community", t("Community"), (r) => r.community]] : [["all", t("All"), () => true]], (r) => {
+      const { have, up } = state(r);
+      return { strong: r.community, tag: have && !up ? t("Installed") : r.community ? t("Community") : r.experimental && t("Experimental"), control: (!have || up) && button(r, up, "i") };
+    }, (r) => {
+      const { have, up } = state(r);
+      return [h("div", {}, h("h2", {}, nameOf(r)), h("p.dim", {}, t("by {0}", r.author) + ", " + t("version {0}", r.version))),
+        h("p", {}, descOf(r)), bars(r.id),
+        r.experimental && h("p", {}, t("Experimental: it may not work in every situation yet.")),
+        r.community && h("p", {}, t("Community mod: it can run its own code on your PC when the game starts. Only install mods from people you trust.")),
+        h("section", {}, h("div.row", {}, have && !up ? h("b", {}, t("Installed")) : button(r, up, "d"),
+          h("button.link", { type: "button", onclick: () => run("open", { what: "page", mod: r.id }) }, t("View on GitHub"))))];
+    })];
+}
+const clock = (time) => new Date(time).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
+function dayOf(time) {
+  const start = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const d = new Date(time), ago = Math.round((start(new Date()) - start(d)) / 864e5);
+  if (ago !== 0 && ago !== 1) return d.toLocaleDateString(locale(), { day: "numeric", month: "long", year: "numeric" });
+  const word = new Intl.RelativeTimeFormat(locale(), { numeric: "auto" }).format(-ago, "day");
+  return word[0].toUpperCase() + word.slice(1);
 }
 function pageSaves() {
-  return h("div", {},
-    h("div.head", {}, h("p", {}, t("Backups are copies of all your saves. The launcher also makes one before it installs mod support, allows code changes or restores a backup.")),
-      btn("btn", t("Back up saves"), () => act(() => call("backup"), t("Saves backed up"))), btn("alt", t("Open folder"), () => run("open", { what: "backups" }))),
-    S.backups.length === 0 ? h("p", {}, t("There are no backups yet.")) : h("div.saves", {}, S.backups.map((b) => h("section.card", {},
-      h("div", {}, h("h3", {}, when(b.time)), h("p.dim", {}, `${b.reason || t("Backup")}. ${b.files === 1 ? t("1 save") : t("{0} saves", b.files)}, ${(b.bytes / 1048576).toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB`)),
+  let day = "";
+  return [head(t("Saves"), t("Each backup is a copy of all your saves. The launcher also makes one before it installs mod support, allows code changes or restores a backup."),
+    btn("alt", t("Open folder"), () => run("open", { what: "backups" })), btn("btn", t("Back up now"), () => act(() => call("backup"), t("Saves backed up")))),
+  S.backups.length === 0 ? h("div.empty.box", {}, h("p", {}, t("There are no backups yet."))) : h("div.list.flat", {}, S.backups.map((b) => {
+    const title = dayOf(b.time) !== day && (day = dayOf(b.time));
+    return [title && h("h2.day", {}, title), h("div.set", {},
+      h("div", {}, h("h3", {}, clock(b.time)), h("p", {}, b.reason || t("Backup"))),
+      h("span.dim", {}, `${b.files === 1 ? t("1 save") : t("{0} saves", b.files)}, ${(b.bytes / 1048576).toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB`),
       btn("alt", t("Restore"), () => ask(t("Restore this backup?"), [
         t("Your saves go back to {0}. Progress made after that is replaced.", when(b.time)),
         t("Your current saves are backed up first, so you can undo this. Saves that are not in the backup stay.")],
-      t("Restore saves"), t("Cancel"), () => act(() => call("restore", { backup: b.id }), t("Saves restored"))), { "aria-label": t("Restore") + " " + when(b.time) })))));
+      t("Restore saves"), t("Cancel"), () => act(() => call("restore", { backup: b.id }), t("Saves restored"))), { disabled: ui.busy || S.running, "aria-label": t("Restore") + " " + when(b.time) }))];
+  }).flat())];
 }
 const when = (time) => new Date(time).toLocaleString(locale(), { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
@@ -264,22 +338,21 @@ const folderId = () => (modName().match(/[A-Za-z0-9]+/g) ?? []).map((w) => w[0].
 function pageCreate() {
   if (!S.mods.some((m) => m.id === ui.work)) ui.work = S.mods[0]?.id ?? "";
   const none = !ui.work, folder = h("p.dim.wrap", {}, t("Creates the folder {0}", "DCTMods\\" + folderId()));
-  const tool = (label, hint, fn, off) => h("button.tool", { type: "button", disabled: ui.busy || off, onclick: fn }, h("span", {}, h("span.black", {}, label), h("span.dim", {}, hint)));
-  return h("div.cols", {},
-    h("section.card", {}, h("h2", {}, t("Create a mod")),
+  const tool = (label, hint, fn, off) => h("button.kind", { type: "button", disabled: ui.busy || off, onclick: fn }, h("b", {}, label), h("span", {}, hint));
+  return [head(t("Make mods"), t("For modders. You don't need this page to play."), h("button.link", { type: "button", onclick: () => run("open", { what: "guide" }) }, t("Read the modding guide"))), h("div.cols", {},
+    h("section.box", {}, h("h2", {}, t("Create a mod")),
       h("label", {}, t("Name"), h("input", { type: "text", value: modName(), maxlength: 60, spellcheck: "false", "data-k": "name", oninput: (e) => { ui.name = e.target.value; folder.textContent = t("Creates the folder {0}", "DCTMods\\" + folderId()); } })),
       h("b", {}, t("What should it do?")),
       KINDS.map(([id, label, hint]) => h("button.kind", { type: "button", "aria-pressed": String(ui.kind === id), "data-k": "k" + id, onclick: () => { ui.kind = id; render(); } }, h("b", {}, t(label)), h("span", {}, t(hint)))),
       folder,
-      btn("btn", t("Create mod"), () => act(async () => { const id = await call("create", { name: modName(), kind: ui.kind }); ui.work = id; await call("open", { what: "mod", mod: id }); return id; }, (id) => t("Created {0}", "DCTMods\\" + id))),
-      h("button.link", { type: "button", onclick: () => run("open", { what: "guide" }) }, t("Read the modding guide"))),
-    h("section.card", {}, h("h2", {}, t("Work on a mod")),
+      btn("btn", t("Create mod"), () => act(async () => { const id = await call("create", { name: modName(), kind: ui.kind }); ui.work = id; await call("open", { what: "mod", mod: id }); return id; }, (id) => t("Created {0}", "DCTMods\\" + id)))),
+    h("section.box", {}, h("h2", {}, t("Work on a mod")),
       none ? h("p", {}, t("Create or install a mod first.")) : h("label", {}, t("Mod"), h("select", { "data-k": "work", onchange: (e) => { ui.work = e.target.value; } },
         S.mods.map((m) => h("option", { value: m.id, selected: m.id === ui.work }, nameOf(m))))),
       tool(t("Find a value"), t("Search everything you can change"), findValue),
       tool(t("Check this mod"), t("Find mistakes before starting the game"), checkMod, none),
       tool(t("Watch the log"), t("See what mods do in the game"), watchLog),
-      tool(t("Pack as ZIP"), t("Ready to share"), () => act(() => call("pack", { mod: ui.work }), (f) => t("Packed {0}", f)), none)));
+      tool(t("Pack as ZIP"), t("Ready to share"), () => act(() => call("pack", { mod: ui.work }), (f) => t("Packed {0}", f)), none)))];
 }
 async function checkMod() {
   let issues;
@@ -337,60 +410,72 @@ async function setLanguage(to) {
 }
 function pageSettings() {
   const row = (title, text, ...controls) => h("div.set", {}, h("div", {}, h("h2", {}, title), h("p.wrap", {}, text)), controls);
-  return h("section.card.prefs", {},
+  return [head(t("Settings")), h("div.list.flat", {},
     row(t("Language"), t("Mods use it too for descriptions and settings, if they have texts in this language."), languagePicker()),
     row(t("Game folder"), S.game, btn("alt", t("Choose another folder"), chooseFolder)),
+    row(t("Mod support"), t("{0} and DCT ModKit {1} are installed. Repair puts their files back if mods stopped working.", S.ue4ss.version ? "UE4SS " + S.ue4ss.version : "UE4SS", S.modkit.version),
+      btn("alt", t("Repair"), setup, { disabled: ui.busy || S.running }), btn("alt.bad", t("Remove"), removeSupport, { disabled: ui.busy || S.running, "aria-label": t("Remove mod support") })),
     row(t("Backups and removed mods"), S.documents, btn("alt", t("Open folder"), () => run("open", { what: "documents" }))),
     row("DCT Launcher", t("You have version {0}.", S.version), btn("link", t("What's new"), () => run("open", { what: "launcherPage" })),
-      btn("alt", t("Check for updates"), () => act(() => call("checkLauncher"), (v) => (v ? t("DCT Launcher {0} is available.", v) : t("You have the newest version."))))));
+      btn("alt", t("Check for updates"), () => act(() => call("checkLauncher"), (v) => (v ? t("DCT Launcher {0} is available.", v) : t("You have the newest version."))))))];
 }
 const run = (cmd, args) => call(cmd, args).catch((e) => say(e.message, true));
-const go = (tab) => { ui.tab = tab; ui.open = null; render(); scrollTo(0, 0); };
+const go = (tab) => { Object.assign(ui, { tab, sel: null, filter: "all", query: "", had: S.mods.map((m) => m.id) }); render(); scrollTo(0, 0); loadSettings(); };
 
-function pageSetup(ready) {
-  const working = ui.busy && ui.step >= 0, at = ready && !working ? 4 : ui.step;
+function pageSetup() {
+  const working = ui.busy && ui.step >= 0, at = ui.step;
   return h("main.setup", {},
     h("div", {}, h("div.row.top", {}, h("img", { src: "mb.svg", alt: t("MajinBarx MB logo") }), languagePicker()),
-      h("h1", {}, !S.game ? t("Where is your game?") : ready ? t("Mod support is installed") : t("Get your game ready for mods")),
-      h("p", {}, !S.game ? t("The launcher could not find DataCenter Tycoon in your Steam libraries. Choose its folder to continue.")
-        : ready ? t("If mods stopped working, repair puts all files back. Your mods, settings and saves stay.")
-          : t("The launcher installs two free tools next to DataCenter Tycoon. Your game files and saves stay as they are.")),
+      h("h1", {}, S.game ? t("Get your game ready for mods") : t("Where is your game?")),
+      h("p", {}, S.game ? t("The launcher installs two free tools next to DataCenter Tycoon. Your game files and saves stay as they are.")
+        : t("The launcher could not find DataCenter Tycoon in your Steam libraries. Choose its folder to continue.")),
       S.game && h("div", {}, h("b", {}, t("Game folder")), h("p.wrap", {}, S.game)),
       S.game ? btn("link", t("Choose another folder"), chooseFolder) : btn("big.black", t("Choose game folder"), chooseFolder),
-      S.game && (working ? h("b", {}, t("Installing. Keep the game closed."))
-        : h("div.row", {}, btn("big.black", ready ? t("Repair") : t("Install mod support"), setup, { "data-k": "setup" }),
-          ready && btn("alt", t("Back to my mods"), () => { ui.setup = false; go("mods"); }))),
-      ready && !working && btn("link", t("Remove mod support"), () => ask(t("Remove mod support?"), [
-        t("Mods stop working until you install it again. Your mods and their settings stay in the game folder, and your saves are not touched."),
-        t("UE4SS is only removed if this launcher installed it and no other mods use it.")], t("Remove mod support"), t("Keep it"),
-      () => act(() => call("removeSupport"), (ue) => { ui.step = -1; return ue ? t("DCT ModKit and UE4SS removed") : t("DCT ModKit removed. UE4SS stays."); })))),
+      S.game && (working ? h("b", {}, t("Installing. Keep the game closed.")) : btn("big.black", t("Install mod support"), setup, { "data-k": "setup" }))),
     h("ol", {}, STEPS.map(([name, hint], i) => h("li" + (at > i ? ".done" : at === i ? ".now" : ""), {}, h("div", {}, h("h2", {}, t(name)), h("p", {}, t(hint))), h("b", {}, at > i ? t("Done") : at === i ? t("Working…") : "")))));
 }
 const chooseFolder = () => act(() => call("chooseFolder"));
 
+const ICONS = {
+  mods: "M3 4h14v5H3zM3 11h14v5H3zM6 6.5h.01M6 13.5h.01",
+  get: "M10 3v9M6 8.5l4 4 4-4M3 16.5h14",
+  saves: "M3 10a7 7 0 1 0 2.2-5.1L3 7M3 3v4h4M10 6.5V10l2.5 2",
+  settings: "M3 6h8M15 6h2M13 4v4M3 14h2M9 14h8M7 12v4",
+  create: "M7 6l-4 4 4 4M13 6l4 4-4 4M11 4l-2 12",
+};
+function icon(id) {
+  const [svg, path] = ["svg", "path"].map((n) => document.createElementNS("http://www.w3.org/2000/svg", n));
+  svg.setAttribute("viewBox", "0 0 20 20"); svg.setAttribute("aria-hidden", "true"); path.setAttribute("d", ICONS[id]);
+  svg.append(path);
+  return svg;
+}
+function sidebar() {
+  const on = S.mods.filter((m) => m.on).length;
+  const item = ([id, label, n]) => h("button", { type: "button", "aria-current": ui.tab === id && "page", "data-k": "n" + id, onclick: () => go(id) }, icon(id), label, n > 0 && h("span", {}, n));
+  return h("aside", {}, h("img", { src: "mb.svg", alt: t("MajinBarx MB logo") }),
+    h("div.start", {}, btn("play.black", S.running ? t("Running") : t("Play"), () => { run("play"); say(t("Starting DataCenter Tycoon through Steam")); }, { disabled: ui.busy || S.running }),
+      h("div.ready", {}, h("i"), h("p", {}, h("b", {}, on === 0 ? t("No mods on") : on === 1 ? t("1 mod on") : t("{0} mods on", on)), h("span", {}, S.running ? t("The game is running") : t("Ready to play"))))),
+    h("nav", { "aria-label": t("Sections") }, [["mods", t("My mods"), S.mods.length], ["get", t("Get mods")], ["saves", t("Saves")]].map(item), h("hr"), [["settings", t("Settings")], ["create", t("Make mods")]].map(item)));
+}
 function render() {
   if (!S) return;
   const key = document.activeElement?.dataset?.k, caret = document.activeElement?.selectionStart;
-  const ready = !!S.game && S.ue4ss.state === "ok" && S.modkit.state === "ok";
-  const on = ready ? S.mods.filter((m) => m.on).length : 0;
-  if (!ready || ui.setup || ui.step >= 0 && ui.busy) $("app").replaceChildren(pageSetup(ready));
+  const old = document.querySelector("[data-scroll]"), seen = old && [old.dataset.scroll, old.scrollTop], top = scrollY;
+  const ready = !!S.game && S.ue4ss.state === "ok" && S.modkit.state === "ok", shell = ready && !(ui.step >= 0 && ui.busy);
+  $("app").className = shell ? "shell" : "";
+  if (!shell) $("app").replaceChildren(pageSetup());
   else {
-    const mods = on === 0 ? t("with no mods") : on === 1 ? t("with 1 mod") : t("with {0} mods", on);
-    const tabs = [["mods", t("My mods")], ["get", t("Get mods")], ["saves", t("Saves")], ["create", t("Create")], ["settings", t("Settings")]];
-    const ue = S.ue4ss.version ? "UE4SS " + S.ue4ss.version : "UE4SS";
-    fill($("app"),
-      h("header", {}, h("img", { src: "mb.svg", alt: t("MajinBarx MB logo") }), h("h1", {}, "DCT Launcher"),
-        h("nav", { "aria-label": t("Sections") }, tabs.map(([id, label]) => h("button", { type: "button", "aria-current": ui.tab === id && "page", "data-k": "n" + id, onclick: () => go(id) }, label)))),
-      h("section.play", {}, btn("big.black", S.running ? t("Running") : t("Play"), () => { run("play"); say(t("Starting DataCenter Tycoon through Steam")); }, { disabled: ui.busy || S.running }),
-        h("div.info", {}, h("h2", {}, "DataCenter Tycoon"), h("p", {}, (S.running ? t("Runs {0}.", mods) : t("Starts {0}.", mods)) + " " + t("{0} and DCT ModKit {1} are ready.", ue, S.modkit.version))),
-        btn("link", t("Repair or remove"), () => { ui.setup = true; ui.step = -1; render(); })),
+    fill($("app"), sidebar(), h("main", {}, [
       S.running && h("div.note", {}, h("p", {}, t("Close the game to change mods or restore saves."))),
       S.launcherUpdate && h("div.note", {}, ui.updating
         ? h("p", { role: "status" }, t("Downloading DCT Launcher {0}. The launcher closes and opens again by itself.", S.launcherUpdate))
         : [h("p", {}, t("DCT Launcher {0} is available. You have {1}.", S.launcherUpdate, S.version)),
           btn("link", t("What's new"), () => run("open", { what: "launcherPage" })), btn("btn", t("Update launcher"), updateLauncher)]),
-      S.modkitUpdate && h("div.note", {}, h("p", {}, t("DCT ModKit {0} is available.", S.modkitUpdate)), btn("btn", t("Update ModKit"), setup)),
-      h("main", {}, { mods: pageMods, get: pageGet, saves: pageSaves, create: pageCreate, settings: pageSettings }[ui.tab]()));
+      S.modkitUpdate && h("div.note", {}, h("p", {}, t("DCT ModKit {0} is available.", S.modkitUpdate)), btn("btn", t("Update ModKit"), setup, { disabled: ui.busy || S.running })),
+      { mods: pageMods, get: pageGet, saves: pageSaves, create: pageCreate, settings: pageSettings }[ui.tab]()].flat(Infinity)));
+    const now = document.querySelector("[data-scroll]");
+    if (seen && now?.dataset.scroll === seen[0]) now.scrollTop = seen[1];
+    if (scrollY !== top) scrollTo(0, top);
   }
   if (key) {
     const el = document.querySelector(`[data-k="${CSS.escape(key)}"]`);
@@ -398,6 +483,7 @@ function render() {
     if (el?.type === "text" && caret != null) el.setSelectionRange(caret, caret);
   }
 }
+wide.addEventListener("change", render);
 
 // Dropping a ZIP anywhere --------------------------------------------------------
 let depth = 0;

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0 (pre-release)
+
+- New, clearer layout: the menu and **Play** are on the left, and mods are shown as a list in load order instead of large cards
+- Choose a mod to see its description, settings and load order next to the list. Mod settings are saved as soon as you change them
+- Search and filters under **My mods** and **Get mods**, and **Update all** when several mods have an update
+- Mods can also be moved down in the load order
+- Repairing and removing mod support is now under **Settings**
+
 ## 0.6.0 (pre-release)
 
 - Mod descriptions can be shown in the player's language. Modders add a line such as `DE: ...` to the release text and `descriptions` to `mod.json`. Without them, the English text is shown as before
