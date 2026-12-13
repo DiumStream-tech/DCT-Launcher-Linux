@@ -114,7 +114,13 @@ sealed class Bridge
                 _env.RequireGameClosed();
                 return Mods.Install(await _releases.Download(release), release.Id);
             }
-            case "toggle": Mods.SetOn(a("mod"), m.GetProperty("on").GetBoolean()); return null;
+            case "toggle":
+            {
+                var on = m.GetProperty("on").GetBoolean();
+                var safe = !on && BackupForParts("Before turning off ", a("mod"));
+                Mods.SetOn(a("mod"), on);
+                return safe;
+            }
             case "approve":
                 _env.RequireGameClosed();
                 var saved = _backups.Create("Before allowing " + a("mod"));
@@ -124,7 +130,12 @@ sealed class Bridge
             case "up": Mods.MoveUp(a("mod")); return null;
             case "settings": return Mods.Settings(a("mod"), ForMods);
             case "saveSettings": Mods.SaveSettings(a("mod"), m.GetProperty("values"), ForMods); return null;
-            case "remove": Mods.Remove(a("mod")); return null;
+            case "remove":
+            {
+                var safe = BackupForParts("Before removing ", a("mod"));
+                Mods.Remove(a("mod"));
+                return safe;
+            }
             case "dropZip":
                 if (files.Count != 1 || !files[0].EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) throw new UserError(T("Drop one mod ZIP at a time."));
                 var info = Mods.Inspect(files[0]);
@@ -208,6 +219,13 @@ sealed class Bridge
             throw new UserError(T("DataCenter Tycoon is not in this folder. In Steam, right-click the game and choose Manage, then Browse local files."));
         _game = new Game(d.SelectedPath);
         Util.WriteText(SettingsFile, d.SelectedPath);
+    }
+
+    /// <summary>Saves lose the new parts of a mod that is off or gone, so they are copied first. False if there was nothing to do.</summary>
+    bool BackupForParts(string reason, string id)
+    {
+        _env.RequireGameClosed();
+        return Mods.Get(id).HasParts && _backups.Create(reason + id) != null;
     }
 
     async Task Open(string what, string mod)

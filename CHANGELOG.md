@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.0 (pre-release)
+
+- Ready for new hardware parts (DCT ModKit 0.3.0). Without their mod, such parts turn into normal parts in your save. Before you turn off or remove a mod with new parts, the launcher now explains this and backs up your saves
+- Updating a mod with new parts keeps it on. If it also changes game code, only the code patches wait for your permission
+- **Check this mod** finds mistakes in `parts/*.json`
+
 ## 0.7.2 (pre-release)
 
 - A mod that was copied into the folder by hand and whose code patches are not allowed was shown as off, although the rest of it runs in the game. It is now shown as **Runs without code patches**, and you can allow the patches or turn the mod off completely

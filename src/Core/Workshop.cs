@@ -168,11 +168,18 @@ public sealed class Workshop(Env env, Game game, ModFolder mods)
             ModSettings.Parse(doc.RootElement, "en", issues);
         }
         var targets = HasDump ? DumpTargets() : null;
-        var (tweaks, patches) = (JsonFiles(dir, "tweaks"), JsonFiles(dir, "patches"));
+        var (tweaks, patches, parts) = (JsonFiles(dir, "tweaks"), JsonFiles(dir, "patches"), JsonFiles(dir, "parts"));
         foreach (var file in tweaks) Read(file, "tweaks", issues, (t, at) => CheckTweak(t, at, issues, targets));
         foreach (var file in patches) Read(file, "patches", issues, (p, at) => CheckPatch(p, at, issues));
-        if (tweaks.Length + patches.Length == 0 && !mod.HasScript)
-            issues.Add(T("The mod does nothing yet. Add tweaks, patches or a main.lua."));
+        if (parts.Length > 0)
+        {
+            var (others, game) = (PartsOfOtherMods(mod), GameParts());
+            var own = new HashSet<string>();
+            foreach (var file in parts) Read(file, "parts", issues, (p, at) => CheckPart(p, at, issues, own, others, game));
+            if (!NeedsPartsKit(dir)) issues.Add(T("mod.json: New parts need \"min_modkit\": \"0.3.0\" or newer."));
+        }
+        if (tweaks.Length + patches.Length + parts.Length == 0 && !mod.HasScript)
+            issues.Add(T("The mod does nothing yet. Add tweaks, patches, parts or a main.lua."));
         return issues;
     }
 
@@ -190,6 +197,7 @@ public sealed class Workshop(Env env, Game game, ModFolder mods)
                 issues.Add(F($"{name}: The list \"{list}\" is missing."));
                 return;
             }
+            if (list == "parts" && items.GetArrayLength() == 0) issues.Add(F($"{name}: The list \"{list}\" is empty."));
             var i = 0;
             foreach (var item in items.EnumerateArray()) each(item, F($"{name}, entry {++i}"));
         }
@@ -240,6 +248,76 @@ public sealed class Workshop(Env env, Game game, ModFolder mods)
         if (offset < 0 || offset + expect.Length > find.Length) issues.Add(F($"{at}: expect must lie inside find."));
         else if (expect.Where((b, i) => find[offset + i] != "??" && !find[offset + i].Equals(b, StringComparison.OrdinalIgnoreCase)).Any())
             issues.Add(F($"{at}: expect does not match find at this offset."));
+    }
+
+    // The same rules as parts.lua in the ModKit. True: whole numbers only.
+    static readonly Dictionary<string, bool> PartValues = new()
+    {
+        ["CpuMultiplier"] = false, ["FailWeight"] = false, ["FaultTolerance"] = true, ["HashRate"] = false, ["MaxGpus"] = true,
+        ["PowerWatts"] = false, ["PsuCapacityWatts"] = false, ["PsuEfficiency"] = false, ["RamGB"] = false, ["RamNeedGB"] = false,
+        ["RebuildSeconds"] = false, ["StorageTokens"] = true, ["Tier"] = true, ["TokensPerSecond"] = false,
+    };
+
+    static void CheckPart(JsonElement p, string at, List<string> issues, HashSet<string> own, Dictionary<string, string> others, Dictionary<string, bool>? game)
+    {
+        static bool Id(string? s) => s != null && Regex.IsMatch(s, @"^[a-z]+_[a-z0-9_]+\z");
+        static bool Number(JsonElement v, bool whole) => v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out var d)
+            && double.IsFinite(d) && d >= 0 && (!whole || d == Math.Floor(d));
+        if (p.ValueKind != JsonValueKind.Object) { issues.Add(F($"{at}: Must be an object in curly brackets.")); return; }
+        var (id, basis) = (p.Str("id"), p.Str("base"));
+        foreach (var (key, value) in new[] { ("id", id), ("base", basis) })
+            if (!Id(value)) issues.Add(F($"{at}: \"{key}\" must look like \"ram_512\", with small letters, digits and _."));
+        if (Id(id) && Id(basis) && id!.Split('_')[0] != basis!.Split('_')[0]) issues.Add(F($"{at}: The id must start with {basis.Split('_')[0] + "_"} like its base."));
+        if (Id(id))
+        {
+            if (!own.Add(id!)) issues.Add(F($"{at}: The id {id} is used twice in this mod."));
+            else if (others.TryGetValue(id!, out var mod)) issues.Add(F($"{at}: The mod {mod} already adds a part with the id {id}."));
+            else if (game != null && game.TryGetValue(id!, out var real) && real) issues.Add(F($"{at}: The game already has a part with the id {id}."));
+        }
+        if (Id(basis) && game != null && !game.ContainsKey(basis!)) issues.Add(F($"{at}: The part {basis} is not in your value list."));
+        foreach (var key in new[] { "name", "description", "short_name" })
+            if (p.TryGetProperty(key, out var v) ? v.ValueKind != JsonValueKind.String || v.GetString()!.Trim() == "" : key == "name")
+                issues.Add(F($"{at}: \"{key}\" must be a text."));
+        if (p.TryGetProperty("price", out var price) && !Number(price, true)) issues.Add(F($"{at}: \"{"price"}\" must be a whole number from 0."));
+        if (!p.TryGetProperty("set", out var set)) return;
+        if (set.ValueKind != JsonValueKind.Object) { issues.Add(F($"{at}: \"set\" must hold names and numbers in curly brackets.")); return; }
+        foreach (var v in set.EnumerateObject())
+            if (!PartValues.TryGetValue(v.Name, out var whole)) issues.Add(F($"{at}: \"set\" has no value called {v.Name}."));
+            else if (!Number(v.Value, whole))
+                issues.Add(whole ? F($"{at}: \"{v.Name}\" must be a whole number from 0.") : F($"{at}: \"{v.Name}\" must be a number from 0."));
+    }
+
+    static bool NeedsPartsKit(string dir)
+    {
+        using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, "mod.json")), Util.Lax);
+        return doc.RootElement.Str("min_modkit") is { } min && Util.CompareVersions(min, "0.3.0") >= 0;
+    }
+
+    /// <summary>Part ids of the other installed mods with the name of their mod. Files with mistakes are left out.</summary>
+    Dictionary<string, string> PartsOfOtherMods(Mod mod)
+    {
+        var all = new Dictionary<string, string>();
+        foreach (var m in mods.List().Where(m => m.HasParts && m.Folder != mod.Folder))
+            foreach (var file in JsonFiles(mods.DirOf(m), "parts"))
+                Read(file, "parts", [], (p, _) => { if (p.ValueKind == JsonValueKind.Object && p.Str("id") is { } id) all.TryAdd(id, m.Name); });
+        return all;
+    }
+
+    /// <summary>Part ids in the value list, or null without one. False: a mod had added this part when the list was made.</summary>
+    Dictionary<string, bool>? GameParts()
+    {
+        var file = Path.Combine(DumpDir, "assets.json");
+        if (!File.Exists(file)) return null;
+        using var doc = JsonDocument.Parse(File.ReadAllText(file), Util.Lax);
+        var catalog = doc.RootElement.EnumerateObject().FirstOrDefault(a => a.Name.Contains("DA_DCT_HardwareCatalog")).Value;
+        if (catalog.ValueKind != JsonValueKind.Object || !catalog.TryGetProperty("Parts", out var list) || list.ValueKind != JsonValueKind.Object
+            || !list.TryGetProperty("value", out var rows) || rows.ValueKind != JsonValueKind.Array) return null;
+        var all = new Dictionary<string, bool>();
+        foreach (var r in rows.EnumerateArray().Where(r => r.ValueKind == JsonValueKind.Object))
+            // The game's own parts are in a package with their name, parts of mods in the package of their base.
+            if (r.Str("ID")?.ToLowerInvariant() is { } id)
+                all[id] = r.Str("BuildDefinition")?.Contains($"/DA_Part_{id}.", StringComparison.OrdinalIgnoreCase) ?? true;
+        return all;
     }
 
     // Sharing and log ------------------------------------------------------------------

@@ -103,15 +103,20 @@ function dialog(wide, title, ...body) {
 }
 const close = () => $("dialog").close();
 function ask(title, texts, yes, no, onYes) {
-  dialog(false, title, texts.map((text) => h("p", {}, text)), h("div.row", {},
+  dialog(false, title, texts.filter(Boolean).map((text) => h("p", {}, text)), h("div.row", {},
     h("button.btn", { type: "button", onclick: () => { close(); onYes(); } }, yes),
     h("button.alt", { type: "button", autofocus: true, onclick: close }, no)));
 }
 
 // Actions ------------------------------------------------------------------------
 const nameOf = (m) => INFO[m.id]?.name ?? m.name ?? m.title;
+const partsWarning = (m) => [
+  t("{0} adds its own hardware parts. Without the mod, a save loads them as the normal parts they are based on.", nameOf(m)),
+  t("When the game saves after that, the change is permanent. Turning the mod on again does not bring the parts back, only a backup does.")];
 function toggle(m) {
-  if (m.on) return act(() => call("toggle", { mod: m.id, on: false }), t("{0} turned off", nameOf(m)));
+  const off = () => act(() => call("toggle", { mod: m.id, on: false }), (saved) => (saved ? t("Saves backed up. {0} turned off", nameOf(m)) : t("{0} turned off", nameOf(m))));
+  if (m.on && m.hasParts) return ask(t("Turn off {0}?", nameOf(m)), partsWarning(m), t("Back up saves and turn off"), t("Keep it on"), off);
+  if (m.on) return off();
   if (m.changesCode && !m.approved) return allowCode(m);
   act(() => call("toggle", { mod: m.id, on: true }), t("{0} turned on", nameOf(m)));
 }
@@ -129,17 +134,19 @@ function installMod(r) {
     t("Mods can run their own code on your PC when the game starts. Only install mods from people you trust.")],
   t("Install mod"), t("Cancel"), () => install(r));
 }
-const install = (r, had = S.mods.some((m) => m.id === r.id)) => act(() => call("install", { mod: r.id }), (m) => (m.on ? had ? t("{0} updated", nameOf(r)) : t("{0} installed and turned on", nameOf(r)) : t("{0} installed. Turn it on under My mods.", nameOf(r))));
+const install = (r, had = S.mods.some((m) => m.id === r.id)) => act(() => call("install", { mod: r.id }), (m) => (m.partial ? t("{0} updated. Its code patches are off until you allow them again.", nameOf(r)) : m.on ? had ? t("{0} updated", nameOf(r)) : t("{0} installed and turned on", nameOf(r)) : t("{0} installed. Turn it on under My mods.", nameOf(r))));
 function removeMod(m) {
-  ask(t("Remove {0}?", nameOf(m)), [t("The mod is moved to the folder Removed mods, so you can bring it back. What you built with it stays in your save.")],
-    t("Remove mod"), t("Keep it"), () => act(() => call("remove", { mod: m.id }), t("{0} removed", nameOf(m))));
+  ask(t("Remove {0}?", nameOf(m)), m.hasParts ? [...partsWarning(m), t("The mod is moved to the folder Removed mods, so you can bring it back.")]
+    : [t("The mod is moved to the folder Removed mods, so you can bring it back. What you built with it stays in your save.")],
+  m.hasParts ? t("Back up saves and remove") : t("Remove mod"), t("Keep it"),
+  () => act(() => call("remove", { mod: m.id }), (saved) => (saved ? t("Saves backed up. {0} removed", nameOf(m)) : t("{0} removed", nameOf(m)))));
 }
 async function zip(promise) {
   let z;
   try { z = await promise; } catch (e) { return say(e.message, true); }
   if (!z) return;
-  const runs = z.changesCode ? t("It changes game code and starts turned off. You decide when to allow it.")
-    : z.hasScript ? t("It runs its own code on your PC when the game starts.") : t("It only changes game values.");
+  const runs = z.changesCode && z.hasParts && z.replaces ? t("It changes game code. These changes stay off until you allow them again.") : z.changesCode ? t("It changes game code and starts turned off. You decide when to allow it.")
+    : z.hasScript ? t("It runs its own code on your PC when the game starts.") : z.hasParts ? t("It adds new hardware parts to the game.") : t("It only changes game values.");
   ask(z.replaces ? t("Update {0}?", z.name) : t("Install {0}?", z.name), [
     (z.author ? t("Version {0} by {1}.", z.version, z.author) : t("Version {0}.", z.version)) + (z.replaces ? " " + t("Replaces version {0}. Your settings stay.", z.replaces) : ""),
     runs, t("Only install mods from people you trust.")],
@@ -214,18 +221,20 @@ async function updateLauncher() {
 const setup = () => { if (ui.busy) return; ui.step = 0; act(() => call("setup").finally(() => { ui.step = -1; }), t("Mod support is installed")); };
 const removeSupport = () => ask(t("Remove mod support?"), [
   t("Mods stop working until you install it again. Your mods and their settings stay in the game folder, and your saves are not touched."),
+  S.mods.some((m) => m.on && m.hasParts) && t("New hardware parts from your mods become normal parts in your saves as soon as the game saves without them. Back up your saves first under Saves."),
   t("UE4SS is only removed if this launcher installed it and no other mods use it.")], t("Remove mod support"), t("Keep it"),
 () => act(() => call("removeSupport"), (ue) => (ue ? t("DCT ModKit and UE4SS removed") : t("DCT ModKit removed. UE4SS stays."))));
 function updateAll(list) {
   if (list.length === 1) return installMod(list[0]);
   act(async () => {
-    const off = [];
+    const off = [], ask = [];
     for (const r of list) {
       const before = S.mods.find((m) => m.id === r.id).on, m = await call("install", { mod: r.id });
       if (before && !m.on) off.push(nameOf(m));
+      if (m.partial) ask.push(nameOf(m));
     }
-    return off;
-  }, (off) => t("{0} mods updated", list.length) + (off.length ? ". " + t("Turn on again: {0}", off.join(", ")) : ""));
+    return { off, ask };
+  }, ({ off, ask }) => [t("{0} mods updated", list.length), off.length && t("Turn on again: {0}", off.join(", ")), ask.length && t("Allow code patches again: {0}", ask.join(", "))].filter(Boolean).join(". "));
 }
 
 // Pages --------------------------------------------------------------------------

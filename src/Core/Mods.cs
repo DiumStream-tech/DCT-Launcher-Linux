@@ -5,11 +5,12 @@ using System.Text.RegularExpressions;
 namespace DctLauncher;
 
 /// <param name="Partial">On, but its code patches stay off until the player allows them. The ModKit loads the rest of the mod anyway.</param>
+/// <param name="HasParts">Adds hardware parts (ModKit 0.3.0). Without the mod, a save turns them into the part they are based on.</param>
 public sealed record Mod(string Id, string Folder, string Name, string Description, string Version, string Author,
-    bool On, bool ChangesCode, bool Approved, bool HasScript, string Problem, bool Blocked, bool HasSettings = false, bool Partial = false);
+    bool On, bool ChangesCode, bool Approved, bool HasScript, string Problem, bool Blocked, bool HasSettings = false, bool Partial = false, bool HasParts = false);
 
 /// <summary>What a ZIP would install. Shown before anything is copied.</summary>
-public sealed record ModZip(string Id, string Name, string Version, string Author, bool ChangesCode, bool HasScript, string Replaces);
+public sealed record ModZip(string Id, string Name, string Version, string Author, bool ChangesCode, bool HasScript, string Replaces, bool HasParts = false);
 
 /// <summary>
 /// DCTMods/load_order.txt: one id per line, "-Id" is off, "#" starts a comment.
@@ -105,13 +106,13 @@ public sealed partial class ModFolder(Env env, Game game)
                 var script = File.Exists(Path.Combine(dir, m.Str("main") ?? "main.lua"));
                 var allowed = !patches || approved.Contains(id);
                 // Without permission only the patches stay off. A mod that has nothing else does nothing, so it counts as off.
-                var on = order.IsOn(id) && problem == "" && (allowed || script || HasJson(dir, "tweaks"));
+                var on = order.IsOn(id) && problem == "" && (allowed || script || HasJson(dir, "tweaks") || HasJson(dir, "parts"));
                 var requires = m.TryGetProperty("requires", out var rq) && rq.ValueKind == JsonValueKind.Object
                     ? rq.EnumerateObject().Select(p => p.Name).ToList() : [];
                 found.Add((new Mod(id, folder, m.Str("name") ?? id, Description(m), m.Str("version") ?? "0.0.0",
                     m.Str("author") ?? "", on,
                     patches, approved.Contains(id), script,
-                    problem, problem != "", ModSettings.Parse(m, "en").Count > 0, on && !allowed), requires));
+                    problem, problem != "", ModSettings.Parse(m, "en").Count > 0, on && !allowed, HasJson(dir, "parts")), requires));
             }
             catch (Exception e) when (e is JsonException or IOException or InvalidOperationException)
             {
@@ -237,7 +238,8 @@ public sealed partial class ModFolder(Env env, Game game)
             var old = List().FirstOrDefault(x => x.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
             return new ModZip(id, m.Str("name") ?? id, m.Str("version") ?? "0.0.0", m.Str("author") ?? "",
                 files.Any(f => f.StartsWith("patches/", StringComparison.OrdinalIgnoreCase)),
-                files.Any(f => f.EndsWith(".lua", StringComparison.OrdinalIgnoreCase)), old == null ? "" : old.Version == "" ? T("unknown") : old.Version);
+                files.Any(f => f.EndsWith(".lua", StringComparison.OrdinalIgnoreCase)), old == null ? "" : old.Version == "" ? T("unknown") : old.Version,
+                files.Any(f => f.StartsWith("parts/", StringComparison.OrdinalIgnoreCase) && f.EndsWith(".json", StringComparison.OrdinalIgnoreCase)));
         }
         catch (Exception e) when (e is InvalidDataException or JsonException or IOException)
         {
@@ -297,7 +299,8 @@ public sealed partial class ModFolder(Env env, Game game)
         if (old == null || info.ChangesCode)
         {
             var order = new LoadOrder(game.Mods);
-            order.Set(info.Id, !info.ChangesCode);
+            // Turning a mod with parts off would take them out of the save, so it stays on without its patches.
+            order.Set(info.Id, !info.ChangesCode || (old is { On: true, HasParts: true } && info.HasParts));
             order.Save();
         }
         return Get(info.Id);

@@ -29,8 +29,10 @@ public sealed class Backups(Env env)
             .OrderByDescending(b => b.Time).ThenByDescending(b => b.Id, StringComparer.Ordinal)];
 
     /// <summary>Reasons are stored in English and translated when they are shown.</summary>
-    public static string ReasonText(string reason) => reason.StartsWith("Before allowing ")
-        ? F($"Before allowing {reason["Before allowing ".Length..]}") : T(reason);
+    public static string ReasonText(string reason) =>
+        reason.StartsWith("Before allowing ") ? F($"Before allowing {reason["Before allowing ".Length..]}")
+        : reason.StartsWith("Before turning off ") ? F($"Before turning off {reason["Before turning off ".Length..]}")
+        : reason.StartsWith("Before removing ") ? F($"Before removing {reason["Before removing ".Length..]}") : T(reason);
 
     static Backup? Read(string dir)
     {

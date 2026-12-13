@@ -132,6 +132,19 @@ try
     Ok(Throws(() => mods.SetOn("Copied", true)).Contains("permission"), "turning it on again needs permission");
     mods.Approve("Copied"); mods.SetOn("Copied", true);
     Ok(mods.Get("Copied") is { On: true, Partial: false }, "with permission everything runs");
+    Directory.Delete(copied + @"\tweaks", true);
+    Directory.CreateDirectory(copied + @"\parts");
+    File.WriteAllText(copied + @"\parts\a.json", "{\"parts\":[]}");
+    File.WriteAllText(allowed, "");
+    Ok(mods.Get("Copied") is { On: true, Partial: true, HasParts: true }, "a mod with new parts runs without its code patches");
+    mods.Approve("Copied");
+    var partsZip = root + @"\Copied.zip";
+    ZipFile.CreateFromDirectory(copied, partsZip, CompressionLevel.Fastest, true);
+    Ok(mods.Inspect(partsZip) is { HasParts: true, ChangesCode: true } && mods.Install(partsZip) is { On: true, Partial: true, Approved: false }, "an update keeps new parts on, only the code patches need permission again");
+    mods.SetOn("Copied", false);
+    Ok(!mods.Install(partsZip).On, "an update does not turn a mod on that was off");
+    mods.Remove("Copied");
+    Ok(!mods.Install(partsZip).On, "a new mod with code patches still starts off");
     mods.Remove("Copied");
     mods.SetOn("FewerRepairs", false);
     Ok(File.ReadAllLines(game.Mods + @"\load_order.txt").Contains("-FewerRepairs") && !mods.Get("FewerRepairs").On, "turning a mod off");
@@ -195,6 +208,31 @@ try
     shop.Create("Lua one", "lua"); shop.Create("Patch one", "patch");
     Ok(!mods.Get("PatchOne").On, "new patch mod starts off");
     Ok(shop.Check("PatchOne").All(i => i.StartsWith("mod.json")), "patch template has no mistakes");
+
+    // New hardware parts
+    string ModWith(string id, string json, string more = ",\"min_modkit\":\"0.3.0\"")
+    {
+        Directory.CreateDirectory(game.Mods + $@"\{id}\parts");
+        File.WriteAllText(game.Mods + $@"\{id}\mod.json", $"{{\"id\":\"{id}\",\"version\":\"1.0.0\",\"author\":\"x\",\"description\":\"x\"{more}}}");
+        File.WriteAllText(game.Mods + $@"\{id}\parts\a.json", json);
+        return id;
+    }
+    // The ModKit on GitHub may be older than 0.3.0, so the test pretends.
+    var api = Path.Combine(game.ModKit, "Scripts", "dctmk", "api.lua");
+    var apiText = File.ReadAllText(api);
+    File.WriteAllText(api, "VERSION = \"0.3.0\"");
+    Directory.CreateDirectory(game.Mods + @"\_dump");
+    File.WriteAllText(game.Mods + @"\_dump\assets.json", """{"asset:/Game/DCT/Data/DA_DCT_HardwareCatalog.DA_DCT_HardwareCatalog":{"Parts":{"type":"ArrayProperty","value":[{"ID":"ram_256","BuildDefinition":"B /P/DA_Part_ram_256.DA_Part_ram_256"},{"ID":"ram_512","BuildDefinition":"B /P/DA_Part_ram_256.DA_Part_ram_512"}]}}}""");
+    const string good = """{"parts":[{"id":"ram_512","base":"ram_256","name":"512 GB","price":4500,"set":{"RamGB":512,"PowerWatts":24.5}}]}""";
+    Ok(shop.Check(ModWith("PartsA", good)).Count == 0, "parts: a correct part has no mistakes, also if it was active for the value list");
+    Ok(shop.Check(ModWith("PartsB", good, "")) is [var dup, var min] && dup.Contains("PartsA") && min.Contains("min_modkit"), "parts: finds an id of another mod and a missing min_modkit");
+    var bads = shop.Check(ModWith("PartsB", """{"parts":[{"id":"RAM 1","base":"ram_256","name":"x"},{"id":"cpu_1","base":"ram_256","name":"x"},{"id":"ram_256","base":"ram_256","name":"x"},{"id":"ram_2","base":"ram_9","name":""},{"id":"ram_3","base":"ram_256","name":"x","price":1.5,"set":{"Tier":0.5,"RamGB":-1,"Speed":1}},7,{"id":"ram_3","base":"ram_256","name":"x"}]}"""));
+    Ok(bads.Count == 11 && new[] { "look like", "must start with ram_", "game already", "ram_9", "must be a text", "\"price\"", "\"Tier\"", "\"RamGB\" must be a number", "Speed", "curly", "twice" }.All(x => bads.Count(i => i.Contains(x)) == 1), "parts: finds every kind of mistake: " + string.Join(" | ", bads));
+    Ok(shop.Check(ModWith("PartsB", "{\"parts\":[]}")) is [var empty] && empty.Contains("empty") && shop.Check(ModWith("PartsB", "[]")) is [var bare] && bare.Contains("missing"), "parts: an empty or bare list is a mistake");
+    mods.Remove("PartsA"); mods.Remove("PartsB");
+    Directory.Delete(game.Mods + @"\_dump", true);
+    File.WriteAllText(api, apiText);
+
     if (args.Length > 0) Util.CopyDir(args[0], game.Mods + @"\_dump");
     if (shop.HasDump)
     {
@@ -267,7 +305,7 @@ try
     }
     Lang.Save(env, "de");
     Ok(Throws(() => mods.Get("Nope")) == "Dieser Mod ist nicht mehr installiert." && Throws(() => shop.Create("Lua one", "lua")).StartsWith("Einen Mod namens LuaOne"), "language: errors are translated");
-    Ok(Backups.ReasonText("Before allowing Cool") == "Bevor Cool erlaubt wurde" && Backups.ReasonText("My own words") == "My own words" && File.ReadAllText(Path.Combine(env.BackupsDir, first.Id, "reason.txt")).StartsWith("Before"), "language: backup reasons are stored in English");
+    Ok(Backups.ReasonText("Before allowing Cool") == "Bevor Cool erlaubt wurde" && Backups.ReasonText("Before turning off Cool") == "Bevor Cool ausgeschaltet wurde" && Backups.ReasonText("Before removing Cool") == "Bevor Cool entfernt wurde" && Backups.ReasonText("My own words") == "My own words" && File.ReadAllText(Path.Combine(env.BackupsDir, first.Id, "reason.txt")).StartsWith("Before"), "language: backup reasons are stored in English");
     Lang.Use("en"); Lang.Load(env);
     Ok(Lang.Shown == "de" && Lang.Chosen == "de" && Lang.ForMods == "de", "language: the choice is remembered");
     static string Says(string body, string lang)
