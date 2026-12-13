@@ -241,6 +241,28 @@ try
     Ok(Backups.ReasonText("Before allowing Cool") == "Bevor Cool erlaubt wurde" && Backups.ReasonText("My own words") == "My own words" && File.ReadAllText(Path.Combine(env.BackupsDir, first.Id, "reason.txt")).StartsWith("Before"), "language: backup reasons are stored in English");
     Lang.Use("en"); Lang.Load(env);
     Ok(Lang.Shown == "de" && Lang.Chosen == "de" && Lang.ForMods == "de", "language: the choice is remembered");
+    static string Says(string body, string lang)
+    {
+        Lang.Use(lang);
+        return Releases.Parse(System.Text.Json.JsonSerializer.Serialize(new[] { new { tag_name = "X-v1.0.0", body, assets = new[] { new { name = "X-v1.0.0.zip", size = 1, digest = "sha256:" + new string('0', 64), browser_download_url = "https://github.com/MajinBarx/DCT-Mods/releases/download/x" } } } }), Source.Own).Single().Summary;
+    }
+    var both = "More cables.\r\n\r\n**DE:** Mehr Kabel: viel mehr.\r\n\r\nInstall: unzip.";
+    Ok(Says(both, "de") == "Mehr Kabel: viel mehr." && Says(both, "en") == "More cables.", "descriptions: release text in two languages");
+    Ok(Says("DE: Mehr Kabel.\nMore cables.", "en") == "More cables." && Says("DE: Mehr.\nEN: More.", "en") == "More." && Says("- DE: Mehr.\nMore.", "de") == "Mehr.", "descriptions: the order does not matter");
+    Ok(Says("More cables.\nDE:\nNote: x", "de") == "More cables." && Says("UI: nicer buttons.", "de") == "UI: nicer buttons.", "descriptions: English if there is no German text");
+    Directory.CreateDirectory(game.Mods + @"\TwoLang");
+    void Two(string more) => File.WriteAllText(game.Mods + @"\TwoLang\mod.json", $$"""{ "author": "x", "description": "Hello"{{more}} }""");
+    string Shows(string lang) { Lang.Use(lang); return mods.Get("TwoLang").Description; }
+    Two(""", "descriptions": { "de": "Hallo" }""");
+    Ok(Shows("de") == "Hallo" && Shows("en") == "Hello" && !shop.Check("TwoLang").Any(i => i.Contains("descriptions")), "descriptions: mod.json in two languages");
+    foreach (var wrong in new[] { "", """, "descriptions": "Hallo" """, """, "descriptions": { "de": 5 }""", """, "descriptions": { "de": " " }""" })
+    {
+        Two(wrong);
+        Ok(Shows("de") == "Hello", "descriptions: falls back to English" + wrong);
+    }
+    Two(""", "descriptions": "Hallo" """); Lang.Use("en");
+    Ok(mods.Get("TwoLang") is { Blocked: false } && shop.Check("TwoLang").Any(i => i.Contains("descriptions")), "descriptions: the check names a mistake");
+    Directory.Delete(game.Mods + @"\TwoLang", true);
     Lang.Save(env, "xx");
     Ok(Lang.Chosen == "auto" && Lang.Shown == (Lang.All.ContainsKey(Lang.Windows) ? Lang.Windows : "en") && Lang.ForMods == Lang.Windows, "language: anything unknown follows Windows");
     Lang.Save(env, "en");

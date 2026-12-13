@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0 (pre-release)
+
+- Mod descriptions can be shown in the player's language. Modders add a line such as `DE: ...` to the release text and `descriptions` to `mod.json`. Without them, the English text is shown as before
+- **Check this mod** finds mistakes in `descriptions`
+
 ## 0.5.0 (pre-release)
 
 - New **Settings** tab: language, game folder, backup folder and a button that checks for launcher updates

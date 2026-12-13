@@ -38,7 +38,7 @@ Want your mods in the launcher? See [how to add your repo](https://github.com/Ma
 ## Language
 
 The launcher speaks English and German. It starts in the language of Windows, and you can change that under **Settings**.
-Names and descriptions of community mods stay as their authors wrote them.
+Mods show their descriptions and settings in your language if their authors added it, otherwise in English.
 
 To add a language, copy [de.json](src/Core/lang/de.json) to a file named after the language code, such as `fr.json`,
 and translate the right side. The tests report missing texts.

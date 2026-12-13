@@ -177,7 +177,7 @@
   "Only show messages from mods": "Nur Meldungen von Mods zeigen",
   "Language": "Sprache",
   "Like Windows ({0})": "Wie Windows ({0})",
-  "Mod settings use it too, if the mod has texts in this language.": "Gilt auch für Mod-Einstellungen, wenn der Mod Texte in dieser Sprache hat.",
+  "Mods use it too for descriptions and settings, if they have texts in this language.": "Gilt auch für Beschreibungen und Einstellungen von Mods, wenn sie Texte in dieser Sprache haben.",
   "Game folder": "Spielordner",
   "Choose another folder": "Anderen Ordner wählen",
   "Backups and removed mods": "Backups und entfernte Mods",
@@ -300,5 +300,6 @@
   "{0}: expect must lie inside find.": "{0}: expect muss innerhalb von find liegen.",
   "{0}: expect does not match find at this offset.": "{0}: expect passt an dieser Stelle nicht zu find.",
   "Before allowing {0}": "Bevor {0} erlaubt wurde",
-  "{0}, entry {1}": "{0}, Eintrag {1}"
+  "{0}, entry {1}": "{0}, Eintrag {1}",
+  "mod.json: \"descriptions\" must hold one text per language, such as \"de\".": "mod.json: \"descriptions\" braucht einen Text pro Sprache, zum Beispiel \"de\"."
 }

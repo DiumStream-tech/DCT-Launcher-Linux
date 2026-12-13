@@ -162,6 +162,9 @@ public sealed class Workshop(Env env, Game game, ModFolder mods)
         if (File.Exists(Path.Combine(dir, "mod.json")) && !mod.Blocked)
         {
             using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, "mod.json")), Util.Lax);
+            if (doc.RootElement.TryGetProperty("descriptions", out var d) && (d.ValueKind != JsonValueKind.Object ||
+                d.EnumerateObject().Any(p => p.Value.ValueKind != JsonValueKind.String || !Regex.IsMatch(p.Name, "^[a-z]{2}$"))))
+                issues.Add(T("mod.json: \"descriptions\" must hold one text per language, such as \"de\"."));
             ModSettings.Parse(doc.RootElement, "en", issues);
         }
         var targets = HasDump ? DumpTargets() : null;

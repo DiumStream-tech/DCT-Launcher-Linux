@@ -338,7 +338,7 @@ async function setLanguage(to) {
 function pageSettings() {
   const row = (title, text, ...controls) => h("div.set", {}, h("div", {}, h("h2", {}, title), h("p.wrap", {}, text)), controls);
   return h("section.card.prefs", {},
-    row(t("Language"), t("Mod settings use it too, if the mod has texts in this language."), languagePicker()),
+    row(t("Language"), t("Mods use it too for descriptions and settings, if they have texts in this language."), languagePicker()),
     row(t("Game folder"), S.game, btn("alt", t("Choose another folder"), chooseFolder)),
     row(t("Backups and removed mods"), S.documents, btn("alt", t("Open folder"), () => run("open", { what: "documents" }))),
     row("DCT Launcher", t("You have version {0}.", S.version), btn("link", t("What's new"), () => run("open", { what: "launcherPage" })),

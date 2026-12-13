@@ -103,7 +103,7 @@ public sealed partial class ModFolder(Env env, Game game)
                         ? F($"Needs DCT ModKit {min} or newer.") : "";
                 var requires = m.TryGetProperty("requires", out var rq) && rq.ValueKind == JsonValueKind.Object
                     ? rq.EnumerateObject().Select(p => p.Name).ToList() : [];
-                found.Add((new Mod(id, folder, m.Str("name") ?? id, m.Str("description") ?? "", m.Str("version") ?? "0.0.0",
+                found.Add((new Mod(id, folder, m.Str("name") ?? id, Description(m), m.Str("version") ?? "0.0.0",
                     m.Str("author") ?? "", order.IsOn(id) && problem == "" && (!patches || approved.Contains(id)),
                     patches, approved.Contains(id), File.Exists(Path.Combine(dir, m.Str("main") ?? "main.lua")),
                     problem, problem != "", ModSettings.Parse(m, "en").Count > 0), requires));
@@ -119,6 +119,10 @@ public sealed partial class ModFolder(Env env, Game game)
             .OrderBy(m => order.IndexOf(m.Id) is var i && i < 0 ? int.MaxValue : i)
             .ThenBy(m => m.Id.ToLowerInvariant(), StringComparer.Ordinal)];
     }
+
+    /// <summary>"descriptions": { "de": "..." } may hold the description in more languages.</summary>
+    static string Description(JsonElement m) =>
+        (m.TryGetProperty("descriptions", out var d) && d.Str(ForMods) is { } own && own.Trim() != "" ? own : m.Str("description")) ?? "";
 
     static bool HasPatches(string dir) => Directory.Exists(Path.Combine(dir, "patches"))
         && Directory.EnumerateFiles(Path.Combine(dir, "patches"), "*.json").Any();

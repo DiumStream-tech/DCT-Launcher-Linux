@@ -170,14 +170,31 @@ public sealed class Releases
                 if (best.TryGetValue(id, out var old) &&
                     (old.Experimental == pre ? Util.CompareVersions(old.Version, version) >= 0 : pre)) continue;
                 var title = Regex.Replace(r.Str("name") ?? id, @"\s*[-–]?\s*v?\d+\.\d+(\.\d+)?.*$", "").Trim();
-                var summary = (r.Str("body") ?? "").Split('\n').Select(l => l.Trim())
-                    .FirstOrDefault(l => l.Length > 0 && char.IsLetter(l[0])) ?? "";
-                best[id] = new Release(id, version, Short(title == "" ? id : title, 60), Short(summary, 240),
+                best[id] = new Release(id, version, Short(title == "" ? id : title, 60), Short(Summary(r.Str("body") ?? ""), 240),
                     pre, url, digest[7..].ToLowerInvariant(), a.GetProperty("size").GetInt64(), r.Str("html_url") ?? "",
                     source.Repo, source.Author, source.Mods != null);
             }
         }
         return [.. best.Values];
+    }
+
+    /// <summary>
+    /// The first line of a release text that starts with a letter. A line like "DE: ..." anywhere in the text
+    /// is used instead if the launcher runs in that language.
+    /// </summary>
+    static string Summary(string body)
+    {
+        var first = "";
+        foreach (var line in body.Split('\n').Select(l => l.Trim()))
+        {
+            // Also "**DE:** ..." and "- DE: ...".
+            var m = Regex.Match(line, @"^[-*>_\s]*(?<code>[A-Z]{2})[*_]*:[*_]*\s+(?<text>\S.*)$");
+            var code = m.Groups["code"].Value.ToLowerInvariant();
+            if (m.Success && code == ForMods) return m.Groups["text"].Value;
+            if (m.Success && All.ContainsKey(code)) { if (code == "en") first = m.Groups["text"].Value; }
+            else if (first == "" && line.Length > 0 && char.IsLetter(line[0])) first = line;
+        }
+        return first;
     }
 
     static string Short(string s, int max) => s.Length <= max ? s : s[..(max - 1)].TrimEnd() + "…";
