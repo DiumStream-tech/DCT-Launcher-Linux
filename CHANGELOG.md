@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.2 (pre-release)
+
+- A mod that was copied into the folder by hand and whose code patches are not allowed was shown as off, although the rest of it runs in the game. It is now shown as **Runs without code patches**, and you can allow the patches or turn the mod off completely
+
 ## 0.7.1 (pre-release)
 
 - Fixed: a comment after a mod id in `code_patches.txt` made the launcher show the mod as not allowed, and updating the mod did not ask for permission again

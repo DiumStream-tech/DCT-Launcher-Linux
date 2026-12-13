@@ -4,8 +4,9 @@ using System.Text.RegularExpressions;
 
 namespace DctLauncher;
 
+/// <param name="Partial">On, but its code patches stay off until the player allows them. The ModKit loads the rest of the mod anyway.</param>
 public sealed record Mod(string Id, string Folder, string Name, string Description, string Version, string Author,
-    bool On, bool ChangesCode, bool Approved, bool HasScript, string Problem, bool Blocked, bool HasSettings = false);
+    bool On, bool ChangesCode, bool Approved, bool HasScript, string Problem, bool Blocked, bool HasSettings = false, bool Partial = false);
 
 /// <summary>What a ZIP would install. Shown before anything is copied.</summary>
 public sealed record ModZip(string Id, string Name, string Version, string Author, bool ChangesCode, bool HasScript, string Replaces);
@@ -95,26 +96,30 @@ public sealed partial class ModFolder(Env env, Game game)
                 using var doc = JsonDocument.Parse(File.ReadAllText(file), Util.Lax);
                 var m = doc.RootElement;
                 var id = m.Str("id") ?? folder;
-                var patches = HasPatches(dir);
+                var patches = HasJson(dir, "patches");
                 var problem = !IdPattern().IsMatch(id) ? T("The id in its mod.json is not valid.")
                     : found.Any(x => x.Mod.Id == id) ? T("Another mod uses the same id.")
                     : m.TryGetProperty("enabled", out var en) && en.ValueKind == JsonValueKind.False ? T("Turned off in its mod.json.")
                     : m.Str("min_modkit") is { } min && kit != "" && Util.CompareVersions(kit, min) < 0
                         ? F($"Needs DCT ModKit {min} or newer.") : "";
+                var script = File.Exists(Path.Combine(dir, m.Str("main") ?? "main.lua"));
+                var allowed = !patches || approved.Contains(id);
+                // Without permission only the patches stay off. A mod that has nothing else does nothing, so it counts as off.
+                var on = order.IsOn(id) && problem == "" && (allowed || script || HasJson(dir, "tweaks"));
                 var requires = m.TryGetProperty("requires", out var rq) && rq.ValueKind == JsonValueKind.Object
                     ? rq.EnumerateObject().Select(p => p.Name).ToList() : [];
                 found.Add((new Mod(id, folder, m.Str("name") ?? id, Description(m), m.Str("version") ?? "0.0.0",
-                    m.Str("author") ?? "", order.IsOn(id) && problem == "" && (!patches || approved.Contains(id)),
-                    patches, approved.Contains(id), File.Exists(Path.Combine(dir, m.Str("main") ?? "main.lua")),
-                    problem, problem != "", ModSettings.Parse(m, "en").Count > 0), requires));
+                    m.Str("author") ?? "", on,
+                    patches, approved.Contains(id), script,
+                    problem, problem != "", ModSettings.Parse(m, "en").Count > 0, on && !allowed), requires));
             }
             catch (Exception e) when (e is JsonException or IOException or InvalidOperationException)
             {
                 found.Add((new Mod(folder, folder, folder, "", "", "", false, false, false, false, T("Its mod.json can't be read."), true), []));
             }
         }
-        var on = found.Where(x => x.Mod.On).Select(x => x.Mod.Id).ToHashSet();
-        return [.. found.Select(x => x.Mod.On && x.Requires.FirstOrDefault(r => !on.Contains(r)) is { } r
+        var active = found.Where(x => x.Mod.On).Select(x => x.Mod.Id).ToHashSet();
+        return [.. found.Select(x => x.Mod.On && x.Requires.FirstOrDefault(r => !active.Contains(r)) is { } r
                 ? x.Mod with { Problem = F($"Needs the mod {r}, which is missing or off.") } : x.Mod)
             .OrderBy(m => order.IndexOf(m.Id) is var i && i < 0 ? int.MaxValue : i)
             .ThenBy(m => m.Id.ToLowerInvariant(), StringComparer.Ordinal)];
@@ -124,8 +129,8 @@ public sealed partial class ModFolder(Env env, Game game)
     static string Description(JsonElement m) =>
         (m.TryGetProperty("descriptions", out var d) && d.Str(ForMods) is { } own && own.Trim() != "" ? own : m.Str("description")) ?? "";
 
-    static bool HasPatches(string dir) => Directory.Exists(Path.Combine(dir, "patches"))
-        && Directory.EnumerateFiles(Path.Combine(dir, "patches"), "*.json").Any();
+    static bool HasJson(string dir, string sub) => Directory.Exists(Path.Combine(dir, sub))
+        && Directory.EnumerateFiles(Path.Combine(dir, sub), "*.json").Any();
 
     /// <summary>The mod id in a line of code_patches.txt, read like the ModKit does: "#" starts a comment anywhere.</summary>
     static string ApprovedId(string line) => line.Split('#')[0].Trim();

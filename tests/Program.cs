@@ -114,6 +114,25 @@ try
     mods.Install(await rel.Download(store.First(r => r.Id == "SameKindStacking")));
     Ok(!mods.Get("SameKindStacking").On && !mods.Get("SameKindStacking").Approved, "an update of game code asks again");
     Ok(File.ReadAllText(allowed).Replace("\r", "").TrimEnd() == "# mine\nOther # SameKindStacking", "other lines in code_patches.txt stay");
+
+    // Copied into the folder by hand, so load_order.txt doesn't know them.
+    var copied = game.Mods + @"\Copied";
+    Directory.CreateDirectory(copied + @"\patches");
+    File.WriteAllText(copied + @"\mod.json", "{\"id\":\"Copied\",\"version\":\"1.0.0\"}");
+    File.WriteAllText(copied + @"\patches\a.json", "{\"patches\":[]}");
+    Ok(mods.Get("Copied") is { On: false, Partial: false }, "a mod with only code patches does nothing without permission");
+    File.WriteAllText(copied + @"\main.lua", "");
+    Ok(mods.Get("Copied") is { On: true, Partial: true }, "a mod with Lua code runs without its code patches");
+    File.Delete(copied + @"\main.lua");
+    Directory.CreateDirectory(copied + @"\tweaks");
+    File.WriteAllText(copied + @"\tweaks\a.json", "{}");
+    Ok(mods.Get("Copied") is { On: true, Partial: true }, "a mod with changed values runs without its code patches");
+    mods.SetOn("Copied", false);
+    Ok(mods.Get("Copied") is { On: false, Partial: false }, "it can be turned off completely");
+    Ok(Throws(() => mods.SetOn("Copied", true)).Contains("permission"), "turning it on again needs permission");
+    mods.Approve("Copied"); mods.SetOn("Copied", true);
+    Ok(mods.Get("Copied") is { On: true, Partial: false }, "with permission everything runs");
+    mods.Remove("Copied");
     mods.SetOn("FewerRepairs", false);
     Ok(File.ReadAllLines(game.Mods + @"\load_order.txt").Contains("-FewerRepairs") && !mods.Get("FewerRepairs").On, "turning a mod off");
     mods.MoveUp("FewerRepairs");

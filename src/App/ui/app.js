@@ -112,12 +112,15 @@ function ask(title, texts, yes, no, onYes) {
 const nameOf = (m) => INFO[m.id]?.name ?? m.name ?? m.title;
 function toggle(m) {
   if (m.on) return act(() => call("toggle", { mod: m.id, on: false }), t("{0} turned off", nameOf(m)));
-  if (m.changesCode && !m.approved) return ask(t("Let this mod change game code?"), [
+  if (m.changesCode && !m.approved) return allowCode(m);
+  act(() => call("toggle", { mod: m.id, on: true }), t("{0} turned on", nameOf(m)));
+}
+function allowCode(m) {
+  ask(t("Let this mod change game code?"), [
     t("{0} changes the game while it runs. No game file is modified, but a faulty mod could crash the game or damage a save.", nameOf(m)),
     t("What you build with it stays in your save, even after you remove the mod.")],
-  t("Back up saves and turn on"), t("Keep it off"),
+  m.partial ? t("Back up saves and allow") : t("Back up saves and turn on"), m.partial ? t("Cancel") : t("Keep it off"),
   () => act(() => call("approve", { mod: m.id }), (saved) => (saved ? t("Saves backed up. {0} turned on", nameOf(m)) : t("{0} turned on", nameOf(m)))));
-  act(() => call("toggle", { mod: m.id, on: true }), t("{0} turned on", nameOf(m)));
 }
 function installMod(r) {
   if (!r.community || S.mods.some((m) => m.id === r.id)) return install(r);
@@ -254,7 +257,7 @@ function modList(mods, filters, row, details) {
         const r = row(m), sel = m.id === ui.sel;
         return [h("div.item" + (sel ? ".sel" : "") + (r.off ? ".off" : ""), {},
           h("button.pick", { type: "button", "aria-pressed": wide.matches ? String(sel) : null, "aria-expanded": wide.matches ? null : String(sel), "data-k": "p" + m.id, onclick: () => pick(m.id) },
-            r.no && h("span.no", {}, r.no), h("span.t", {}, h("b", {}, nameOf(m)), h(m.problem ? "span.d.bad" : "span.d", {}, m.problem || descOf(m)))),
+            r.no && h("span.no", {}, r.no), h("span.t", {}, h("b", {}, nameOf(m)), h(m.problem || m.partial ? "span.d.bad" : "span.d", {}, m.problem || (m.partial && t("Runs without code patches")) || descOf(m)))),
           r.tag && h("span.tag" + (r.strong ? "" : ".grey"), {}, r.tag), r.control), sel && !wide.matches && panel(m)];
       }).flat(), shown.length === 0 && h("div.empty", {}, h("p", {}, t("No mod matches.")), h("button.link", { type: "button", onclick: () => { ui.query = ""; ui.filter = "all"; render(); } }, t("Show all")))),
       wide.matches && chosen && panel(chosen))];
@@ -278,7 +281,11 @@ function pageMods() {
       // Moving down is the next mod moving up.
       const move = (other, text, key) => btn("alt", text, () => act(() => call("up", { mod: other }), text === t("Load earlier") ? t("{0} loads earlier", nameOf(m)) : t("{0} loads later", nameOf(m))), { ...off, "data-k": key });
       return [h("div", {}, h("h2", {}, nameOf(m)), h("p.dim", {}, [m.author && t("by {0}", m.author), m.version && t("version {0}", m.version)].filter(Boolean).join(", "))),
-        m.problem && h("p.bad", {}, m.problem), descOf(m) && h("p", {}, descOf(m)), bars(m.id),
+        m.problem && h("p.bad", {}, m.problem),
+        m.partial && h("section", {}, h("h3", {}, t("Runs without code patches")),
+          h("p", {}, t("This mod also wants to change game code, and you have not allowed that. The rest of it runs in the game anyway.")),
+          h("div.row", {}, btn("btn", t("Allow code patches"), () => allowCode(m), { ...off, "data-k": "allow" }), btn("alt", t("Turn off completely"), () => toggle(m), { ...off, "data-k": "alloff" }))),
+        descOf(m) && h("p", {}, descOf(m)), bars(m.id),
         up && btn("btn", t("Update to {0}", up.version), () => installMod(up), off),
         settingsOf(m),
         order.length > 1 && h("section", {}, h("h3", {}, t("Load order: place {0}", i + 1)), h("div.row", {},
