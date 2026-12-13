@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.1 (pre-release)
+
+- Fixed: a comment after a mod id in `code_patches.txt` made the launcher show the mod as not allowed, and updating the mod did not ask for permission again
+- Fixed: **Watch the log** hid all but the first line of longer messages from mods
+
 ## 0.7.0 (pre-release)
 
 - New, clearer layout: the menu and **Play** are on the left, and mods are shown as a list in load order instead of large cards

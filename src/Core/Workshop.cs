@@ -269,9 +269,12 @@ public sealed class Workshop(Env env, Game game, ModFolder mods)
         if (!File.Exists(game.Log)) return [];
         using var s = new StreamReader(new FileStream(game.Log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
         var lines = new Queue<string>();
+        var fromMods = false;
         while (s.ReadLine() is { } line)
         {
-            if (line == "" || (onlyMods && !line.Contains("[DCTModKit]", StringComparison.Ordinal))) continue;
+            // Every message starts with a time. Lines without one continue the message above.
+            if (Regex.IsMatch(line, @"^\[\d{4}-\d\d-\d\d ")) fromMods = line.Contains("[DCTModKit]", StringComparison.Ordinal);
+            if (line.Trim() == "" || (onlyMods && !fromMods)) continue;
             lines.Enqueue(line);
             if (lines.Count > max) lines.Dequeue();
         }

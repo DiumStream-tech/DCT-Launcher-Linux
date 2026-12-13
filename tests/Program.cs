@@ -106,8 +106,14 @@ try
     Ok(Throws(() => mods.SetOn("SameKindStacking", true)).Contains("permission") && !mods.Get("SameKindStacking").On, "code patch mod needs permission");
     mods.Approve("SameKindStacking"); mods.SetOn("SameKindStacking", true);
     Ok(mods.Get("SameKindStacking").On && File.ReadAllLines(game.Mods + @"\code_patches.txt").Contains("SameKindStacking"), "permission turns it on");
+    var allowed = game.Mods + @"\code_patches.txt";
+    File.WriteAllText(allowed, "# mine\r\nOther # SameKindStacking\r\n  SameKindStacking # tested, works\r\n");
+    Ok(mods.Get("SameKindStacking") is { Approved: true, On: true }, "a comment after the id in code_patches.txt is fine");
+    mods.Approve("SameKindStacking");
+    Ok(File.ReadAllLines(allowed).Length == 3, "an allowed mod is not listed twice");
     mods.Install(await rel.Download(store.First(r => r.Id == "SameKindStacking")));
     Ok(!mods.Get("SameKindStacking").On && !mods.Get("SameKindStacking").Approved, "an update of game code asks again");
+    Ok(File.ReadAllText(allowed).Replace("\r", "").TrimEnd() == "# mine\nOther # SameKindStacking", "other lines in code_patches.txt stay");
     mods.SetOn("FewerRepairs", false);
     Ok(File.ReadAllLines(game.Mods + @"\load_order.txt").Contains("-FewerRepairs") && !mods.Get("FewerRepairs").On, "turning a mod off");
     mods.MoveUp("FewerRepairs");
@@ -161,6 +167,10 @@ try
 
     // Workshop
     var shop = new Workshop(env, game, mods);
+    Directory.CreateDirectory(Path.GetDirectoryName(game.Log)!);
+    File.WriteAllText(game.Log, "[2026-12-12 23:11:42.4448620] Console created\nnot ours\n[2026-12-12 23:11:45.0093954] [Lua] [DCTModKit] \nLongerCables on\n\n  QuickHands off\n[2026-12-12 23:11:47.9463130] [Lua] [Other] Hi\n");
+    Ok(shop.Log(true).Count == 3 && shop.Log(true)[1] == "LongerCables on" && shop.Log(true)[2] == "  QuickHands off", "log of mods keeps messages with several lines");
+    Ok(shop.Log(false).Count == 6, "the whole log is shown too");
     Ok(shop.Create("My first mod", "values") == "MyFirstMod" && mods.Get("MyFirstMod").On, "creates a value mod");
     Ok(Throws(() => shop.Create("my First mod", "lua")).Contains("already"), "refuses a second mod with the same id");
     shop.Create("Lua one", "lua"); shop.Create("Patch one", "patch");

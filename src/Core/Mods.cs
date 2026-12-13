@@ -127,8 +127,11 @@ public sealed partial class ModFolder(Env env, Game game)
     static bool HasPatches(string dir) => Directory.Exists(Path.Combine(dir, "patches"))
         && Directory.EnumerateFiles(Path.Combine(dir, "patches"), "*.json").Any();
 
+    /// <summary>The mod id in a line of code_patches.txt, read like the ModKit does: "#" starts a comment anywhere.</summary>
+    static string ApprovedId(string line) => line.Split('#')[0].Trim();
+
     HashSet<string> Approved() => !File.Exists(ApprovalFile) ? [] :
-        [.. File.ReadAllLines(ApprovalFile).Select(l => l.Trim()).Where(l => l != "" && l[0] != '#')];
+        [.. File.ReadAllLines(ApprovalFile).Select(ApprovedId).Where(id => id != "")];
 
     public Mod Get(string id) => List().FirstOrDefault(m => m.Id == id) ?? throw new UserError(T("This mod is no longer installed."));
     public string DirOf(Mod m) => Path.Combine(game.Mods, m.Folder);
@@ -153,7 +156,7 @@ public sealed partial class ModFolder(Env env, Game game)
         Get(id);
         var lines = File.Exists(ApprovalFile) ? File.ReadAllLines(ApprovalFile).ToList()
             : ["# Mods that may change game code in memory. One mod id per line."];
-        if (!lines.Any(l => l.Trim() == id)) Util.WriteText(ApprovalFile, string.Join("\r\n", lines.Append(id)) + "\r\n");
+        if (!lines.Any(l => ApprovedId(l) == id)) Util.WriteText(ApprovalFile, string.Join("\r\n", lines.Append(id)) + "\r\n");
     }
 
     // Settings ----------------------------------------------------------------------
@@ -179,7 +182,7 @@ public sealed partial class ModFolder(Env env, Game game)
     {
         if (!File.Exists(ApprovalFile)) return;
         var lines = File.ReadAllLines(ApprovalFile);
-        var kept = lines.Where(l => l.Trim() != id).ToArray();
+        var kept = lines.Where(l => ApprovedId(l) != id).ToArray();
         if (kept.Length != lines.Length) Util.WriteText(ApprovalFile, string.Join("\r\n", kept) + "\r\n");
     }
 
