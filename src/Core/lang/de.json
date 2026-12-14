@@ -6,6 +6,7 @@
   "Something unexpected went wrong: {0}": "Etwas Unerwartetes ist schiefgelaufen: {0}",
   "Choose your game folder first.": "Wähle zuerst deinen Spielordner.",
   "GitHub can't be reached right now. Check your connection and try again.": "GitHub ist gerade nicht erreichbar. Prüfe deine Verbindung und versuche es noch einmal.",
+  "GitHub doesn't allow more requests right now. Try again after {0}.": "GitHub erlaubt gerade keine weiteren Abfragen. Versuche es ab {0} Uhr wieder.",
   "The new version is no longer available on GitHub.": "Die neue Version ist auf GitHub nicht mehr verfügbar.",
   "This mod is no longer available on GitHub.": "Dieser Mod ist auf GitHub nicht mehr verfügbar.",
   "Drop one mod ZIP at a time.": "Ziehe immer nur eine Mod-ZIP ins Fenster.",

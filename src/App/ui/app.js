@@ -308,7 +308,7 @@ function pageGet() {
   const button = (r, up, key) => btn("btn", up ? t("Update") : t("Install"), () => installMod(r), { "data-k": key + r.id, disabled: ui.busy || S.running, "aria-label": up ? t("Update {0}", nameOf(r)) : t("Install {0}", nameOf(r)) });
   return [head(t("Get mods"), t("From GitHub. A download is only installed if its checksum is right."),
     btn("link", t("Add your own mods"), () => run("open", { what: "addMods" })),
-    btn("alt", t("Look for new mods"), () => act(() => call("state", { refresh: true }), t("Mod list is up to date")))),
+    btn("alt", t("Look for new mods"), () => act(() => call("state", { refresh: true }), (s) => !s.offline && t("Mod list is up to date")))),
     S.offline && h("div.note", {}, h("p", {}, S.offline)),
     S.missing.length > 0 && h("div.note", {}, h("p", {}, t("Mods by {0} could not be loaded. Try again later.", S.missing.join(", ")))),
     mods.length > 0 && modList(mods, mods.some((r) => r.community) ? [["all", t("All"), () => true], ["own", "MajinBarx", (r) => !r.community], ["community", t("Community"), (r) => r.community]] : [["all", t("All"), () => true]], (r) => {

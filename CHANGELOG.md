@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.1 (pre-release)
+
+- GitHub only answers 60 requests per hour. When they are used up, the launcher now says so and names the time when it works again, instead of blaming your connection
+- **Look for new mods** uses fewer requests: a list that was loaded in the last two minutes is not loaded again
+- **Look for new mods** no longer says that the list is up to date when GitHub did not answer
+
 ## 0.8.0 (pre-release)
 
 - Ready for new hardware parts (DCT ModKit 0.3.0). Without their mod, such parts turn into normal parts in your save. Before you turn off or remove a mod with new parts, the launcher now explains this and backs up your saves

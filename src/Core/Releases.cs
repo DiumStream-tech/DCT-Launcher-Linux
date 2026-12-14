@@ -51,13 +51,34 @@ public sealed class Releases
     /// <summary>True if the last request failed and an older list is used instead.</summary>
     public bool Failed(Source s) => _failed.ContainsKey(s.Repo);
 
+    /// <summary>Why the lists may be older than they should be, or "". A single community repo that is gone doesn't count.</summary>
+    public string Problem
+    {
+        get
+        {
+            var limits = _failed.Values.Where(f => f.Until != null).ToList();
+            if (limits.Count > 0) return Reason(limits.Max(f => f.Until));
+            return Failed(Source.Own) || Failed(Source.Kit) || Failed(Source.Launcher) ? Reason(null) : "";
+        }
+    }
+
+    // Rounded up to the next full minute. GitHub resets on the full second, so a few seconds for the answer don't count.
+    static string Reason(DateTime? until) => until?.AddSeconds(55).ToLocalTime().ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture) is { } time
+        ? F($"GitHub doesn't allow more requests right now. Try again after {time}.")
+        : T("GitHub can't be reached right now. Check your connection and try again.");
+
     // The approved community repos. Adding one there needs no new launcher version.
     const string SourceList = "https://raw.githubusercontent.com/MajinBarx/DCT-Mods/main/sources.json";
     const long MaxDownload = 64 * 1024 * 1024, MaxLauncher = 256 * 1024 * 1024;
     const string LauncherId = "DCT-Launcher";
     static readonly TimeSpan Pause = TimeSpan.FromMinutes(5);
+    // Every look for new mods asks once per repo, and GitHub allows 60 requests per hour. So a list this new is not asked for again.
+    static readonly TimeSpan JustLoaded = TimeSpan.FromMinutes(2);
     readonly string? _sourcesFile;
-    readonly ConcurrentDictionary<string, DateTime> _failed = new();
+    /// <param name="Until">When GitHub allows requests again (UTC), or null if something else went wrong.</param>
+    sealed record Failure(DateTime At, DateTime? Until);
+    readonly ConcurrentDictionary<string, Failure> _failed = new();
+    Failure? _limit;
     readonly string _cache;
     readonly HttpClient _http;
 
@@ -102,7 +123,7 @@ public sealed class Releases
         var found = await Task.WhenAll(sources.Select(async s =>
         {
             // GitHub allows 60 requests per hour, so a repo that failed is not asked again right away.
-            try { return Parse(await Fetch(s, refresh, _failed.TryGetValue(s.Repo, out var t) && DateTime.UtcNow - t < Pause), s); }
+            try { return Parse(await Fetch(s, refresh, _failed.TryGetValue(s.Repo, out var f) && DateTime.UtcNow - f.At < Pause), s); }
             catch (UserError) { return null; }
         }));
         var taken = new HashSet<string>(mods.Select(m => m.Id), StringComparer.OrdinalIgnoreCase) { "DCTModKit", "UE4SS" };
@@ -126,15 +147,24 @@ public sealed class Releases
     async Task<string> Fetch(string name, string url, Action<string> check, bool refresh, bool paused, string? ifMissing = null)
     {
         var file = Path.Combine(_cache, name + ".json");
-        var fresh = File.Exists(file) && DateTime.UtcNow - File.GetLastWriteTimeUtc(file) < TimeSpan.FromMinutes(15);
-        if (fresh && !refresh) return File.ReadAllText(file);
+        var age = File.Exists(file) ? DateTime.UtcNow - File.GetLastWriteTimeUtc(file) : TimeSpan.MaxValue;
+        if (refresh ? age >= TimeSpan.Zero && age < JustLoaded : age < TimeSpan.FromMinutes(15)) return File.ReadAllText(file);
         if (paused && !refresh) return File.Exists(file) ? File.ReadAllText(file) : throw new UserError(T("Not asked again yet."));
+        var api = url.StartsWith("https://api.github.com/", StringComparison.Ordinal);
+        DateTime? until = null;
         try
         {
+            if (api && _limit is { } l && l.Until > DateTime.UtcNow)
+            {
+                until = l.Until;
+                throw new HttpRequestException("GitHub's limit is used up.");
+            }
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            using var res = await _http.GetAsync(url, cts.Token);
+            if (api && (until = LimitedUntil(res)) != null) _limit = new Failure(DateTime.UtcNow, until);
             string json;
-            try { json = await _http.GetStringAsync(url, cts.Token); }
-            catch (HttpRequestException e) when (ifMissing != null && e.StatusCode == HttpStatusCode.NotFound) { json = ifMissing; }
+            if (ifMissing != null && res.StatusCode == HttpStatusCode.NotFound) json = ifMissing;
+            else json = await res.EnsureSuccessStatusCode().Content.ReadAsStringAsync(cts.Token);
             check(json);
             Util.WriteText(file, json);
             _failed.TryRemove(name.Replace('~', '/'), out _);
@@ -142,10 +172,25 @@ public sealed class Releases
         }
         catch (Exception e) when (e is HttpRequestException or OperationCanceledException or JsonException)
         {
-            _failed[name.Replace('~', '/')] = DateTime.UtcNow;
+            _failed[name.Replace('~', '/')] = new Failure(DateTime.UtcNow, until);
             if (File.Exists(file)) return File.ReadAllText(file);
-            throw new UserError(T("GitHub can't be reached right now. Check your connection and try again."));
+            throw new UserError(Reason(until));
         }
+    }
+
+    /// <summary>When GitHub answers again (UTC) if it refused because of too many requests, otherwise null.</summary>
+    static DateTime? LimitedUntil(HttpResponseMessage res)
+    {
+        if (res.StatusCode is not (HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)) return null;
+        string? Header(string name) => res.Headers.TryGetValues(name, out var v) ? v.FirstOrDefault() : null;
+        TimeSpan wait;
+        if (res.Headers.RetryAfter?.Delta is { } d) wait = d;
+        // Measured with GitHub's own clock, because the one of this PC may be wrong.
+        else if (Header("x-ratelimit-remaining") == "0" && long.TryParse(Header("x-ratelimit-reset"), out var reset))
+            wait = TimeSpan.FromSeconds(reset - (res.Headers.Date ?? DateTimeOffset.UtcNow).ToUnixTimeSeconds());
+        else if (res.StatusCode == HttpStatusCode.TooManyRequests) wait = TimeSpan.FromMinutes(1);
+        else return null;
+        return DateTime.UtcNow + TimeSpan.FromSeconds(Math.Clamp(wait.TotalSeconds, 1, 3600));
     }
 
     /// <summary>Newest release per id; a pre-release only counts if there is no finished one. Tags are "Id-v1.2.3", or "v1.2.3" when the repo holds one thing (soleId).</summary>

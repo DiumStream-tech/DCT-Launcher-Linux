@@ -89,10 +89,35 @@ try
     var asked = net.Count;
     await many.Mods(false);
     Ok(net.Count == asked, "a failed repo is not asked again right away");
+    var community = answers["MajinBarx/DCT-Mods/main/sources.json"];
     answers.Remove("MajinBarx/DCT-Mods/main/sources.json");
     Ok(await new Releases(At("data5"), new FakeNet(answers)).Mods(false) is { Mods.Count: 1, Missing.Count: 0 }, "works before a list is published");
+    void Age(string dir) { foreach (var f in Directory.GetFiles(Path.Combine(root, dir, "cache"), "*.json")) File.SetLastWriteTimeUtc(f, DateTime.UtcNow.AddMinutes(-3)); }
+    asked = net.Count;
+    await many.Mods(true);
+    Ok(net.Count == asked + 1, "looking again right away only asks for what is missing");
+    Ok(many.Problem == "", "a community repo that is gone is no general problem");
+    Age("data4");
     net.Down = true;
-    Ok((await many.Mods(true)).Mods.Count == 3, "without a connection the last lists are used");
+    Ok((await many.Mods(true)).Mods.Count == 3 && many.Problem.StartsWith("GitHub can't be reached"), "without a connection the last lists are used");
+
+    // GitHub's limit of 60 requests per hour
+    net.Down = false; net.Reset = DateTimeOffset.UtcNow.AddMinutes(20);
+    answers["MajinBarx/DCT-Mods/main/sources.json"] = community;
+    Ok((await many.Mods(true)).Mods.Count == 3 && many.Problem.StartsWith("GitHub doesn't allow more"), "limit: the last lists are used, with the right reason");
+    var shown = many.Problem[^6..^1];
+    Ok(new[] { 0, 1 }.Any(m => net.Reset.Value.AddMinutes(m).ToLocalTime().ToString("HH:mm") == shown), "limit: names the time when it works again: " + shown);
+    answers.Remove("MajinBarx/DCT-Mods/main/sources.json");
+    var last = net.Count;
+    await many.ModKit(true).ContinueWith(t => Ok(t.Exception?.InnerException?.Message.StartsWith("GitHub doesn't allow more") == true, "limit: a missing list names the reason too"));
+    Ok(net.Count == last, "limit: GitHub is not asked again before that time");
+    var soon = new FakeNet(answers) { Reset = DateTimeOffset.UtcNow };
+    var back = new Releases(At("data9"), soon);
+    await ThrowsAsync(() => back.Mods(true));
+    soon.Reset = null;
+    await Task.Delay(2500);
+    Ok((await back.Mods(true)).Mods.Count == 1 && back.Problem == "", "limit: works again afterwards");
+    Ok((await ThrowsAsync(() => new Releases(At("data10"), new FakeNet(answers) { Refuse = true }).Mods(true))).StartsWith("GitHub can't be reached"), "a refusal without the limit is not called a limit");
 
     // Mods from GitHub
     var store = (await rel.Mods(false)).Mods;
@@ -380,11 +405,18 @@ sealed class Fake(string body = "changed") : HttpMessageHandler
 sealed class FakeNet(Dictionary<string, string> answers) : HttpMessageHandler
 {
     public int Count;
-    public bool Down;
+    public bool Down, Refuse;
+    public DateTimeOffset? Reset;
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken c)
     {
         Interlocked.Increment(ref Count);
         if (Down) throw new HttpRequestException("down");
+        if ((Reset != null || Refuse) && r.RequestUri!.Host == "api.github.com")
+        {
+            var no = new HttpResponseMessage(HttpStatusCode.Forbidden) { Content = new StringContent("{}") };
+            if (Reset is { } at) { no.Headers.Add("x-ratelimit-remaining", "0"); no.Headers.Add("x-ratelimit-reset", at.ToUnixTimeSeconds().ToString()); }
+            return Task.FromResult(no);
+        }
         var body = answers.FirstOrDefault(a => r.RequestUri!.ToString().Contains(a.Key)).Value;
         return Task.FromResult(new HttpResponseMessage(body == null ? HttpStatusCode.NotFound : HttpStatusCode.OK) { Content = new StringContent(body ?? "") });
     }

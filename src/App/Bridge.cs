@@ -96,7 +96,7 @@ sealed class Bridge
             case "checkLauncher":
             {
                 var newest = await _releases.Launcher(true);
-                if (_releases.Failed(Source.Launcher)) throw new UserError(T("GitHub can't be reached right now. Check your connection and try again."));
+                if (_releases.Failed(Source.Launcher)) throw new UserError(_releases.Problem);
                 return newest != null && Util.CompareVersions(newest.Version, Application.ProductVersion) > 0 ? newest.Version : "";
             }
             case "updateLauncher":
@@ -187,6 +187,7 @@ sealed class Bridge
         if (offline == "" && Updater.Possible)
             try { launcher = (await _releases.Launcher(refresh))?.Version ?? ""; }
             catch (UserError) { } // Mods matter more than this hint.
+        if (offline == "") offline = _releases.Problem; // Older lists are shown then.
 
         var updated = _updated;
         _updated = false;
