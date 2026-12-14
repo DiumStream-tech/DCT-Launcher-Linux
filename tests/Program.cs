@@ -309,6 +309,90 @@ try
     Ok(!mods.Get("SetMod").HasSettings && mods.Get("SetMod").Problem == "", "settings: a wrong list does not break the mod");
     Directory.Delete(sdir, true);
 
+    // MajinBarx's own repos
+    Ok(Source.ParseList("""[{"repo":"majinbarx/Extra","author":"Nobody","mods":["X"]},{"repo":"eve/mods","author":"MajinBarx","mods":["Y"]}]""")
+        is [{ Community: false, Author: "MajinBarx" }, { Community: true, Author: "eve" }], "own repos count as own mods, and nobody else can use the name");
+
+    // What's new
+    Ok(Releases.Changes("Text.\n\n**New in 0.2.0**\n\n- One thing that\n  goes on.\n- `Two` in [a file](https://x.y)\n\nStack them.\n**Fixed**\n- Three\n\n## Install\n- no\n") is ["- One thing that goes on.", "- Two in a file", "- Three"], "news: takes the changes, not the rest");
+    Ok(Releases.Changes("Text.\n\nUpdate;\n\nNow with repeaters.\n") is ["Now with repeaters."] && Releases.Changes("A mod.\n\n**Status:** new and tested.\n- x").Count == 0, "news: a plain title works, a text without changes gives nothing");
+    static string Note(string version, string body, bool pre = false) => Rel("A-v" + version, pre)[..^1] + ",\"body\":" + System.Text.Json.JsonSerializer.Serialize(body) + "}";
+    Ok(Releases.Parse($"[{Note("2.0.0", "**New**\n- c", true)},{Note("1.9.0", "**New**\n- a")},{Note("1.10.0", "**New**\n- b")}]", Source.Own).Single() is { Version: "1.10.0", News: [{ Version: "1.10.0", Lines: ["- b"] }, { Version: "1.9.0" }] }, "news: all versions up to the offered one, newest first");
+
+    // Going back to an older version
+    string Dir(string id) => game.Mods + "\\" + id;
+    mods.Install(MakeZip("b1.zip", ("Backy/mod.json", "{\"version\":\"1.0.0\"}"), ("Backy/main.lua", "one")));
+    File.WriteAllText(Dir("Backy") + @"\config.json", "{\"old\":1}");
+    Ok(!mods.Older(mods.List()).ContainsKey("Backy"), "back: nothing to go back to at first");
+    mods.Install(MakeZip("b2.zip", ("Backy/mod.json", "{\"version\":\"1.1.0\"}"), ("Backy/main.lua", "two"), ("Backy/patches/a.json", "{\"patches\":[]}")));
+    File.WriteAllText(Dir("Backy") + @"\config.json", "{\"new\":1}");
+    mods.Approve("Backy"); mods.SetOn("Backy", true);
+    Ok(mods.Older(mods.List())["Backy"].Version == "1.0.0", "back: offers the version before the update");
+    running = true; Ok(Throws(() => mods.GoBack("Backy")).StartsWith("Close"), "back: not while the game runs"); running = false;
+    Ok(mods.GoBack("Backy") is { Version: "1.0.0", On: true, ChangesCode: false } && File.ReadAllText(Dir("Backy") + @"\main.lua") == "one" && File.ReadAllText(Dir("Backy") + @"\config.json").Contains("old"), "back: brings files and settings of that version");
+    Ok(!mods.Older(mods.List()).ContainsKey("Backy") && Directory.GetDirectories(env.RemovedDir, "Backy-*").Any(d => File.Exists(d + @"\main.lua") && File.ReadAllText(d + @"\main.lua") == "two"), "back: a newer version is kept, but not offered as older");
+    mods.Install(root + @"\b2.zip"); mods.Approve("Backy"); mods.SetOn("Backy", true);
+    mods.Install(MakeZip("b3.zip", ("Backy/mod.json", "{\"version\":\"1.2.0\"}"), ("Backy/main.lua", "three")));
+    Ok(mods.GoBack("Backy") is { Version: "1.1.0", On: false, Approved: false }, "back: game code needs permission again");
+
+    // How the last game went
+    var report = new Report(env, game);
+    Directory.CreateDirectory(Dir("Good")); File.WriteAllText(Dir("Good") + @"\mod.json", "{\"id\":\"Good\",\"name\":\"Good Mod\",\"version\":\"1.0.0\"}");
+    void WriteLog(string text) { File.WriteAllText(game.Log, text); File.SetLastWriteTimeUtc(game.Log, DateTime.UtcNow.AddSeconds(5)); }
+    File.Delete(game.Log);
+    Ok(report.Last(mods.List()) == null, "report: nothing before the first game");
+    var begin = DateTime.Now.AddMinutes(-1).ToString("yyyy-MM-dd HH:mm:ss");
+    string L(string text) => $"[{begin}.1234567] {text}\n";
+    string K(string text) => L("[Lua] [DCTModKit] " + text);
+    WriteLog(L("UE4SS - v4.0.0") + K("ERROR: [Good] from an earlier load") + K("DCT ModKit 0.4.0 starting, mods folder: x") + L("FArchiveState::ArIsError = 0x29")
+        + K("ERROR: [Good] main.lua: line 4\nstack one\nstack two") + K("ERROR: [Good] timer: oops") + K("ERROR: [Good] timer: oops") + K("loaded Good 1.0.0 (0 tweaks)")
+        + K("ERROR: mod 'Good' failed in event 'x': bad") + K("ERROR: mod 'Gone' not loaded: x") + K("WARN: [Good] wants to change game code") + K("[Good] my own error")
+        + K($"ERROR: deliveries: {game.Root.Replace('\\', '/')}/DCTMods/a.lua C:\\Users\\Jane Doe\\x"));
+    var ran = report.Last(mods.List());
+    Ok(ran is { Crashed: false, Errors: [{ Id: "Good", Name: "Good Mod", Messages: ["main.lua: line 4\nstack one\nstack two", "timer: oops (x2)", "mod 'Good' failed in event 'x': bad"] }, { Id: "", Messages.Count: 1 }] },
+        "report: errors since the last start, per mod, equal ones once, nothing about mods that are gone");
+    var sent = report.Text("9.9.9", mods.List());
+    Ok(sent.Contains("- Good 1.0.0\n") && sent.Contains("Backy 1.1.0 (off)") && sent.Contains("(x2)") && sent.Contains("deliveries: DCTMods/a.lua <user>\\x") && !sent.Contains("Jane") && !sent.Contains(game.Root), "report: text with mods and errors, without private folders");
+    Lang.Use("de"); Ok(report.Text("9.9.9", mods.List()) == sent, "report: always in English"); Lang.Use("en");
+    var crash = Path.Combine(Path.GetDirectoryName(env.SavesDir)!, "Crashes", "UECC-Windows-1");
+    Directory.CreateDirectory(crash); File.WriteAllText(crash + @"\CrashContext.runtime-xml", "<CrashType>Ensure</CrashType>");
+    Ok(report.Last(mods.List()) is { Crashed: false }, "report: an ensure is no crash");
+    File.WriteAllText(crash + @"\CrashContext.runtime-xml", "<CrashType>GPUCrash</CrashType>");
+    Ok(report.Last(mods.List()) is { Crashed: true }, "report: sees a crash after the start");
+    Directory.SetCreationTime(crash, DateTime.Now.AddDays(-1));
+    Ok(report.Last(mods.List()) is { Crashed: false }, "report: an older crash does not count");
+    File.SetLastWriteTimeUtc(game.Log, DateTime.UtcNow.AddSeconds(-3));
+    mods.Install(MakeZip("g2.zip", ("Good/mod.json", "{\"id\":\"Good\",\"version\":\"1.1.0\"}")));
+    Ok(report.Last(mods.List())!.Errors.All(e => e.Id != "Good"), "report: old errors are gone after an update");
+    WriteLog(L("UE4SS - v4.0.0")); Ok(report.Last(mods.List()) == null, "report: a game without the ModKit has none");
+
+    // Removing everything and bringing it back
+    var resets = new Resets(env, backups);
+    Directory.CreateDirectory(game.LuaMods + @"\Foreign"); File.WriteAllText(game.LuaMods + @"\Foreign\main.lua", "x");
+    File.SetAttributes(game.LuaMods + @"\Foreign\main.lua", FileAttributes.ReadOnly);
+    string Tree(string dir) => string.Join("\n", Directory.EnumerateFileSystemEntries(dir, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal).Select(f => f[dir.Length..] + " " + (File.Exists(f) ? Util.Sha256(f) : "")));
+    var (treeBefore, savesBefore, backupsBefore, modsBefore) = (Tree(game.Root), Tree(env.SavesDir), backups.List().Count, mods.List().Count);
+    running = true; Ok(Throws(() => resets.Create(game)).StartsWith("Close") && Tree(game.Root) == treeBefore, "reset: not while the game runs"); running = false;
+    using (File.Open(game.LuaMods + @"\mods.txt", FileMode.Open, FileAccess.Read, FileShare.Read))
+    {
+        var refused = false;
+        try { resets.Create(game); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { refused = true; }
+        Ok(refused && resets.List(game).Count == 0 && !Directory.EnumerateDirectories(env.ResetsDir).Any(), "reset: a file in use stops it");
+    }
+    Ok(Tree(game.Root) == treeBefore, "reset: and then nothing is changed");
+    Ok(resets.Create(game) && Directory.EnumerateFiles(game.Root, "*", SearchOption.AllDirectories).Single().EndsWith("AITycoon-Win64-Shipping.exe") && !Directory.Exists(game.Mods) && !Directory.Exists(game.Ue4ss), "reset: only the game is left");
+    Ok(Tree(env.SavesDir) == savesBefore && backups.List().Count == backupsBefore + 2, "reset: saves stay and are backed up");
+    Ok(Installer.Ue4ssState(game).State == "missing" && Installer.ModKitState(game).State == "missing" && mods.List().Count == 0 && Throws(() => resets.Create(game)).StartsWith("There are no"), "reset: nothing left to remove");
+    Ok(resets.List(game) is [var one] && one.Mods == modsBefore && resets.List(new Game(root)).Count == 0, "reset: can be undone, only for this game folder");
+    await inst.Install(game, _ => { });
+    mods.Install(root + @"\b1.zip");
+    resets.Restore(game, resets.List(game)[0].Id);
+    Ok(Tree(game.Root) == treeBefore, "reset: everything comes back exactly as it was");
+    Ok(resets.List(game).Count == 0 && Directory.GetDirectories(env.ResetsDir).Any(d => d.EndsWith(" replaced") && File.Exists(d + @"\DCTMods\Backy\mod.json")), "reset: what was installed in between is kept");
+    File.SetAttributes(game.LuaMods + @"\Foreign\main.lua", FileAttributes.Normal);
+    Directory.Delete(game.LuaMods + @"\Foreign", true);
+    foreach (var id in new[] { "Backy", "Good" }) mods.Remove(id);
+
     // Language
     var src = Path.Combine(Path.GetDirectoryName(Here())!, "..", "src");
     var used = new HashSet<string>();
@@ -391,7 +475,11 @@ try
     await inst.Install(game, _ => { });
     Ok(Installer.Ue4ssState(game).State == "ok" && Installer.ModKitState(game).State == "ok", "can be installed again");
 }
-finally { Directory.Delete(root, true); }
+finally
+{
+    foreach (var f in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)) File.SetAttributes(f, FileAttributes.Normal);
+    Directory.Delete(root, true);
+}
 Console.WriteLine($"\n{pass} passed, {fail} failed");
 return fail;
 

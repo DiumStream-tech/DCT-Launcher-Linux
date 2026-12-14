@@ -289,20 +289,68 @@ public sealed partial class ModFolder(Env env, Game game)
                 if (File.Exists(config)) File.Copy(config, Path.Combine(staging, "config.json"), true);
                 Util.CopyDir(target, Util.UniqueDir(env.RemovedDir, $"{old.Folder}-{Util.Stamp()}"));
             }
-            Util.SwapDir(staging, target);
+            return Put(staging, target, old, info.Id, info.ChangesCode, info.HasParts);
         }
         catch (InvalidDataException) { throw new UserError(T("This ZIP is damaged. Nothing was installed.")); }
         finally { if (Directory.Exists(staging)) Directory.Delete(staging, true); }
+    }
 
+    Mod Put(string staging, string target, Mod? old, string id, bool changesCode, bool hasParts)
+    {
+        Util.SwapDir(staging, target);
+        // Windows can give a new folder the time of the old one. The report compares it with the last game.
+        Directory.SetCreationTimeUtc(target, DateTime.UtcNow);
         // New game code needs a new permission.
-        if (info.ChangesCode) Revoke(info.Id);
-        if (old == null || info.ChangesCode)
+        if (changesCode) Revoke(id);
+        if (old == null || changesCode)
         {
             var order = new LoadOrder(game.Mods);
             // Turning a mod with parts off would take them out of the save, so it stays on without its patches.
-            order.Set(info.Id, !info.ChangesCode || (old is { On: true, HasParts: true } && info.HasParts));
+            order.Set(id, !changesCode || (old is { On: true, HasParts: true } && hasParts));
             order.Save();
         }
-        return Get(info.Id);
+        return Get(id);
+    }
+
+    // Going back to an older version ----------------------------------------------
+
+    /// <summary>The newest older version of each installed mod that an update or removal left in "Removed mods".</summary>
+    public Dictionary<string, (string Version, string Dir)> Older(List<Mod> mods)
+    {
+        var found = new Dictionary<string, (string Version, string Dir, string Stamp)>();
+        if (!Directory.Exists(env.RemovedDir)) return [];
+        foreach (var dir in Directory.EnumerateDirectories(env.RemovedDir))
+        {
+            if (Regex.Match(dir, @"-(\d{8}-\d{6}(-\d+)?)$") is not { Success: true } stamp) continue;
+            try
+            {
+                using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, "mod.json")), Util.Lax);
+                var name = Path.GetFileName(dir)[..^stamp.Length];
+                var (id, version) = (doc.RootElement.Str("id") ?? name, doc.RootElement.Str("version") ?? "0.0.0");
+                var mod = mods.FirstOrDefault(m => m.Id == id);
+                if (mod == null || Util.CompareVersions(version, mod.Version) >= 0) continue;
+                if (found.TryGetValue(id, out var other) && string.CompareOrdinal(other.Stamp, stamp.Groups[1].Value) > 0) continue;
+                found[id] = (version, dir, stamp.Groups[1].Value);
+            }
+            catch (Exception e) when (e is JsonException or IOException or InvalidOperationException) { } // not a usable copy
+        }
+        return found.ToDictionary(f => f.Key, f => (f.Value.Version, f.Value.Dir));
+    }
+
+    /// <summary>Puts the older version back with the settings it had. The current one goes to "Removed mods".</summary>
+    public Mod GoBack(string id)
+    {
+        env.RequireGameClosed();
+        var mods = List();
+        var now = mods.FirstOrDefault(m => m.Id == id) ?? throw new UserError(T("This mod is no longer installed."));
+        if (!Older(mods).TryGetValue(id, out var old)) throw new UserError(T("There is no older version of this mod."));
+        var staging = Util.UniqueDir(game.Mods, "_new-" + id);
+        try
+        {
+            Util.CopyDir(old.Dir, staging);
+            Util.CopyDir(DirOf(now), Util.UniqueDir(env.RemovedDir, $"{now.Folder}-{Util.Stamp()}"));
+            return Put(staging, DirOf(now), now, id, HasJson(staging, "patches"), HasJson(staging, "parts"));
+        }
+        finally { if (Directory.Exists(staging)) Directory.Delete(staging, true); }
     }
 }

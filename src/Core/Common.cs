@@ -19,6 +19,7 @@ public sealed class Env
 
     public string BackupsDir => Path.Combine(DocumentsDir, "Backups");
     public string RemovedDir => Path.Combine(DocumentsDir, "Removed mods");
+    public string ResetsDir => Path.Combine(DocumentsDir, "Before reset");
     public string PackedDir => Path.Combine(DocumentsDir, "Packed mods");
 
     public static Env Default()

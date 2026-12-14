@@ -69,6 +69,7 @@ nav hr{width:calc(100% - 28px);margin:10px 14px;border:0;border-top:1px solid va
 .no{flex:none;min-width:18px;text-align:right;color:var(--dim)}
 .off .pick b{color:var(--dim)}
 .tag{flex:none;padding:3px 10px;border-radius:5px;background:#3a1d63;color:#e5d4fb;font-size:14px;font-weight:600}
+.tag.exp{background:none;box-shadow:inset 0 0 0 1px #857c98;color:var(--soft)}
 .tag.grey{background:var(--line);color:var(--soft)}
 .empty{display:flex;flex-direction:column;align-items:center;gap:12px;padding:34px 24px;text-align:center}
 .panel{display:flex;flex-direction:column;gap:16px;padding:20px;background:var(--side);overflow-wrap:anywhere}
@@ -135,6 +136,8 @@ dialog p{margin-bottom:12px}
 dialog .row{margin-top:20px}
 dialog ul{margin:0 0 12px;padding-left:20px;color:var(--soft)} dialog li{margin-bottom:6px;overflow-wrap:anywhere}
 .log{height:min(52vh,520px);margin:14px 0 0;padding:12px 14px;overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--bg);font:13px/1.55 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--soft)}
+.log.short{height:auto;max-height:30vh;margin:8px 0 18px} .log.short div+div{margin-top:6px}
+.panel ul{margin:0;padding-left:20px;color:var(--soft)} .panel li{margin-bottom:4px;overflow-wrap:anywhere}
 .log .err{color:var(--bad)}
 .found{height:min(50vh,480px);margin-top:14px;overflow:auto}
 table{width:100%;border-collapse:collapse;font-size:15px} th,td{padding:8px 12px 8px 0;text-align:left;vertical-align:top;border-bottom:1px solid var(--line);overflow-wrap:anywhere} th{position:sticky;top:0;background:var(--card2);color:var(--dim);font-weight:600}

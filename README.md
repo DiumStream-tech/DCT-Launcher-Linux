@@ -5,6 +5,9 @@ A Windows app that gets DataCenter Tycoon ready for mods and manages them. Unoff
 - Finds the game through Steam and installs UE4SS 4.0.0 and the [DCT ModKit](https://github.com/MajinBarx/DCTModKit)
 - Installs and updates mods from [DCT-Mods](https://github.com/MajinBarx/DCT-Mods) and from approved community projects, or from a ZIP you drop into the window
 - Turns mods on and off, changes their order and removes them
+- Shows errors after a game and copies a report for the mod's author
+- Goes back to the version of a mod you had before an update
+- Removes all mods and tools in one step, and brings them back if you want
 - Backs up and restores your saves
 - Helps you make mods: templates, value search, checks, log and ZIP packing
 
@@ -54,7 +57,7 @@ Modders describe them in `mod.json`: see [Settings for players](https://github.c
 |---|---|
 | `AITycoon\Binaries\Win64` | UE4SS (`dwmapi.dll`, `ue4ss\`) and the DCT ModKit |
 | `DCTMods` | Mods, `load_order.txt`, `code_patches.txt` |
-| `Documents\DCT Launcher` | Backups, removed and replaced mods, packed ZIPs |
+| `Documents\DCT Launcher` | Backups, removed and replaced mods, copies from **Remove everything**, packed ZIPs |
 | `%LOCALAPPDATA%\DCT Launcher` | Downloads and settings |
 
 - Original game files are never changed. Saves are only written when you restore a backup.

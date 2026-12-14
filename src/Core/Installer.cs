@@ -9,7 +9,10 @@ public sealed record Part(string State, string Version);
 /// <summary>Installs, repairs and removes UE4SS and the DCT ModKit.</summary>
 public sealed class Installer(Env env, Releases releases, Backups backups)
 {
-    string Manifest => Path.Combine(env.DataDir, "ue4ss-files.txt");
+    string Manifest => ManifestOf(env);
+
+    /// <summary>The list of UE4SS files this launcher installed.</summary>
+    public static string ManifestOf(Env env) => Path.Combine(env.DataDir, "ue4ss-files.txt");
 
     public static Part Ue4ssState(Game g)
     {

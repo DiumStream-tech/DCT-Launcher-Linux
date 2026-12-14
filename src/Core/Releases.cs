@@ -6,7 +6,11 @@ using System.Text.RegularExpressions;
 namespace DctLauncher;
 
 public sealed record Release(string Id, string Version, string Title, string Summary, bool Experimental,
-    string Url, string Sha256, long Size, string Page, string Repo = "", string Author = "", bool Community = false);
+    string Url, string Sha256, long Size, string Page, string Repo = "", string Author = "", bool Community = false,
+    IReadOnlyList<News>? News = null);
+
+/// <summary>What a release text says about its changes. Lines that start with "- " are a list.</summary>
+public sealed record News(string Version, List<string> Lines);
 
 /// <summary>A GitHub repo with mods. Mods: the only ids it may offer, or null for our own repos.</summary>
 public sealed record Source(string Repo, string Author, IReadOnlyList<string>? Mods = null)
@@ -14,6 +18,9 @@ public sealed record Source(string Repo, string Author, IReadOnlyList<string>? M
     public static readonly Source Own = new("MajinBarx/DCT-Mods", "MajinBarx");
     public static readonly Source Kit = new("MajinBarx/DCTModKit", "MajinBarx");
     public static readonly Source Launcher = new("MajinBarx/DCT-Launcher", "MajinBarx");
+
+    /// <summary>Decided by the GitHub account, because anyone could write any author into the list.</summary>
+    public bool Community => !Repo.StartsWith("MajinBarx/", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Reads sources.json. Entries that are not valid are left out, so one mistake never hides the others.</summary>
     public static List<Source> ParseList(string json)
@@ -29,7 +36,11 @@ public sealed record Source(string Repo, string Author, IReadOnlyList<string>? M
             if (!e.TryGetProperty("mods", out var m) || m.ValueKind != JsonValueKind.Array) continue;
             var mods = m.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToList();
             var author = (e.Str("author") ?? "").Trim();
-            if (mods.Count > 0) list.Add(new Source(repo, author == "" ? repo.Split('/')[0] : author, mods));
+            if (mods.Count == 0) continue;
+            var source = new Source(repo, author == "" ? repo.Split('/')[0] : author, mods);
+            if (!source.Community) source = source with { Author = "MajinBarx" };
+            else if (author.Equals("MajinBarx", StringComparison.OrdinalIgnoreCase)) source = source with { Author = repo.Split('/')[0] };
+            list.Add(source);
         }
         return list;
     }
@@ -39,7 +50,7 @@ public sealed record Source(string Repo, string Author, IReadOnlyList<string>? M
 public sealed record Store(List<Release> Mods, List<string> Missing);
 
 /// <summary>Release lists and downloads from GitHub. Nothing is used before its checksum matches.</summary>
-public sealed class Releases
+public sealed partial class Releases
 {
     // Tested with this exact build; later UE4SS builds may behave differently.
     public static readonly Release Ue4ss = new("UE4SS", "4.0.0", "UE4SS", "", false,
@@ -197,6 +208,7 @@ public sealed class Releases
     public static List<Release> Parse(string json, Source source, string? soleId = null, string? asset = null)
     {
         var best = new Dictionary<string, Release>(StringComparer.OrdinalIgnoreCase);
+        var news = new Dictionary<string, List<News>>(StringComparer.OrdinalIgnoreCase);
         using var doc = JsonDocument.Parse(json);
         foreach (var r in doc.RootElement.EnumerateArray())
         {
@@ -211,17 +223,51 @@ public sealed class Releases
                 var url = a.Str("browser_download_url") ?? "";
                 if (a.Str("name") != (asset ?? $"{id}-v{version}.zip") || !Regex.IsMatch(digest, @"^sha256:[0-9a-fA-F]{64}\z") ||
                     !url.StartsWith($"https://github.com/{source.Repo}/releases/download/", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!news.TryGetValue(id, out var all)) news[id] = all = [];
+                all.Add(new News(version, Changes(r.Str("body") ?? "")));
                 var pre = r.TryGetProperty("prerelease", out var p) && p.ValueKind == JsonValueKind.True;
                 if (best.TryGetValue(id, out var old) &&
                     (old.Experimental == pre ? Util.CompareVersions(old.Version, version) >= 0 : pre)) continue;
                 var title = Regex.Replace(r.Str("name") ?? id, @"\s*[-–]?\s*v?\d+\.\d+(\.\d+)?.*$", "").Trim();
                 best[id] = new Release(id, version, Short(title == "" ? id : title, 60), Short(Summary(r.Str("body") ?? ""), 240),
                     pre, url, digest[7..].ToLowerInvariant(), a.GetProperty("size").GetInt64(), r.Str("html_url") ?? "",
-                    source.Repo, source.Author, source.Mods != null);
+                    source.Repo, source.Author, source.Community);
             }
         }
-        return [.. best.Values];
+        return [.. best.Values.Select(r => r with { News = [.. news[r.Id].Where(n => Util.CompareVersions(n.Version, r.Version) <= 0)
+            .OrderByDescending(n => n.Version, Comparer<string>.Create(Util.CompareVersions))] })];
     }
+
+    [GeneratedRegex(@"^(new\b|what'?s new|neu\b|was ist neu|updates?\b|changes?\b|changelog|fixe[sd]\b|added\b|improved\b)([^.!?]|\.\d){0,30}$", RegexOptions.IgnoreCase)] private static partial Regex ChangesTitle();
+
+    /// <summary>The part of a release text under a title like "New in 1.2.0". Empty if there is none.</summary>
+    public static List<string> Changes(string body)
+    {
+        var lines = new List<string>();
+        bool inside = false, open = false;
+        foreach (var raw in body.ReplaceLineEndings("\n").Split('\n'))
+        {
+            var line = raw.Trim();
+            if (line == "") { open = false; continue; }
+            // "## Title", "**Title**" or a short line such as "Update;" of its own.
+            var title = Regex.Match(line, @"^(#+\s+(?<t>.+?)|\*\*(?<t>[^*]+)\*\*.*|(?<t>[^-*>|].{0,40}))$").Groups["t"].Value.Trim(' ', '*', '#', ':', ';');
+            if (ChangesTitle().IsMatch(title)) { inside = true; open = false; continue; }
+            if (!inside) continue;
+            if (Regex.IsMatch(line, @"^(#|\*\*|>|\||```|---)")) { inside = false; continue; }
+            var item = Regex.Match(line, @"^[-*+]\s+(?<t>.+)$");
+            // Text after a list belongs to the description again.
+            if (!item.Success && !open && lines.Count > 0 && lines[^1].StartsWith("- ")) { inside = false; continue; }
+            var text = Plain(item.Success ? item.Groups["t"].Value : line);
+            if (text == "" || Regex.IsMatch(text, "[0-9a-fA-F]{64}")) continue;
+            if (open && !item.Success) lines[^1] += " " + text;
+            else lines.Add((item.Success ? "- " : "") + text);
+            open = true;
+            if (lines.Count == 30) break;
+        }
+        return [.. lines.Select(l => Short(l, 400))];
+    }
+
+    static string Plain(string text) => Regex.Replace(Regex.Replace(text, @"!?\[([^\]]*)\]\([^)]*\)", "$1"), @"\*\*|`|<[^>]{1,20}>", "").Trim();
 
     /// <summary>
     /// The first line of a release text that starts with a letter. A line like "DE: ..." anywhere in the text

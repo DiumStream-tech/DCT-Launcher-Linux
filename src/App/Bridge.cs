@@ -12,6 +12,7 @@ sealed class Bridge
     readonly Releases _releases;
     readonly Backups _backups;
     readonly Installer _installer;
+    readonly Resets _resets;
     readonly SemaphoreSlim _one = new(1, 1);
     Game? _game;
     string? _zip; // ZIP the player picked and was asked about
@@ -19,6 +20,7 @@ sealed class Bridge
     readonly string[] _args;
     bool _updated; // This start follows an update. Reported once.
 
+    string HiddenFile => Path.Combine(_env.DataDir, "hidden-report.txt"); // the game whose report the player closed
     string SettingsFile => Path.Combine(_env.DataDir, "game-folder.txt");
     public bool Busy => _busy > 0;
 
@@ -31,6 +33,7 @@ sealed class Bridge
         // The exe that did the update needs a moment to close.
         _ = Task.Run(async () => { await Task.Delay(_updated ? 5000 : 0); await _one.WaitAsync(); try { _releases.RemoveOldLaunchers(); } finally { _one.Release(); } });
         _installer = new Installer(env, _releases, _backups);
+        _resets = new Resets(env, _backups);
         var saved = File.Exists(SettingsFile) ? File.ReadAllText(SettingsFile).Trim() : null;
         var path = gamePath ?? (Game.IsGame(saved) ? saved : Game.Find());
         if (Game.IsGame(path)) _game = new Game(Path.GetFullPath(path!));
@@ -60,7 +63,7 @@ sealed class Bridge
 
             object? result = null;
             await _one.WaitAsync();
-            var changes = cmd is not ("state" or "texts" or "checkLauncher" or "log" or "find" or "check" or "settings" or "open" or "play" or "dropZip");
+            var changes = cmd is not ("state" or "texts" or "checkLauncher" or "log" or "find" or "check" or "settings" or "open" or "play" or "dropZip" or "copyReport" or "hideReport");
             if (changes) Interlocked.Increment(ref _busy);
             try { result = await Task.Run(() => Run(cmd, A, m, files)); }
             finally { if (changes) Interlocked.Decrement(ref _busy); _one.Release(); }
@@ -81,6 +84,7 @@ sealed class Bridge
     Game G => _game ?? throw new UserError(T("Choose your game folder first."));
     ModFolder Mods => new(_env, G);
     Workshop Shop => new(_env, G, Mods);
+    Report Report => new(_env, G);
 
     async Task<object?> Run(string cmd, Func<string, string> a, JsonElement m, List<string> files)
     {
@@ -93,6 +97,13 @@ sealed class Bridge
                 await _installer.Install(G, step => _send(new { ev = "step", step }));
                 return null;
             case "removeSupport": return _installer.Remove(G);
+            case "reset": return _resets.Create(G);
+            case "undoReset": _resets.Restore(G, a("reset")); return null;
+            case "copyReport":
+                var text = Report.Text(Application.ProductVersion, Mods.List());
+                _window.Invoke(() => Clipboard.SetText(text));
+                return null;
+            case "hideReport": Util.WriteText(HiddenFile, a("run")); return null;
             case "checkLauncher":
             {
                 var newest = await _releases.Launcher(true);
@@ -127,6 +138,11 @@ sealed class Bridge
                 Mods.Approve(a("mod"));
                 Mods.SetOn(a("mod"), true);
                 return saved != null;
+            case "back":
+            {
+                var safe = BackupForParts("Before going back to an older version of ", a("mod"));
+                return new { mod = Mods.GoBack(a("mod")), safe };
+            }
             case "up": Mods.MoveUp(a("mod")); return null;
             case "settings": return Mods.Settings(a("mod"), ForMods);
             case "saveSettings": Mods.SaveSettings(a("mod"), m.GetProperty("values"), ForMods); return null;
@@ -192,18 +208,25 @@ sealed class Bridge
         var updated = _updated;
         _updated = false;
         var kit = Installer.ModKitState(g);
+        var mods = Mods.List();
+        var running = _env.IsGameRunning();
+        var run = running ? null : Report.Last(mods);
         return new
         {
             version,
             launcherUpdate = Util.CompareVersions(launcher, version) > 0 ? launcher : "",
             updated,
             game = g.Root,
-            running = _env.IsGameRunning(),
+            running,
+            run,
+            runHidden = run == null || (File.Exists(HiddenFile) && File.ReadAllText(HiddenFile) == run.Id),
+            reset = _resets.List(g).FirstOrDefault(),
             ue4ss = Installer.Ue4ssState(g),
             modkit = kit,
             modkitUpdate = kit.State == "ok" && Util.CompareVersions(kitLatest, kit.Version) > 0 ? kitLatest : "",
-            mods = Mods.List(),
-            store = store.Mods.Select(s => new { s.Id, s.Version, s.Title, s.Summary, s.Experimental, s.Author, s.Repo, s.Community }),
+            mods,
+            older = Mods.Older(mods).ToDictionary(o => o.Key, o => o.Value.Version),
+            store = store.Mods.Select(s => new { s.Id, s.Version, s.Title, s.Summary, s.Experimental, s.Author, s.Repo, s.Community, s.News }),
             missing = store.Missing,
             offline,
             backups,

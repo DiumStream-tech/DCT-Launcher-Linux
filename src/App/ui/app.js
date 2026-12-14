@@ -135,6 +135,16 @@ function installMod(r) {
   t("Install mod"), t("Cancel"), () => install(r));
 }
 const install = (r, had = S.mods.some((m) => m.id === r.id)) => act(() => call("install", { mod: r.id }), (m) => (m.partial ? t("{0} updated. Its code patches are off until you allow them again.", nameOf(r)) : m.on ? had ? t("{0} updated", nameOf(r)) : t("{0} installed and turned on", nameOf(r)) : t("{0} installed. Turn it on under My mods.", nameOf(r))));
+function goBack(m) {
+  const to = S.older[m.id];
+  ask(t("Go back to {0} {1}?", nameOf(m), to), [
+    t("The older version comes back with the settings it had then. The current version is moved to the folder Removed mods."),
+    m.hasParts && t("If the older version does not have all new parts, they turn into normal parts in your saves. So your saves are backed up first."),
+    m.changesCode && t("If the older version changes game code, you have to allow that again."),
+    updateOf(m) ? "" : t("The launcher will offer the newer version again as an update.")],
+  t("Go back"), t("Cancel"), () => act(() => call("back", { mod: m.id }), ({ mod }) => (mod.partial || (mod.changesCode && !mod.approved)
+    ? t("{0} is back to version {1}. Allow its code patches again to use them.", nameOf(m), mod.version) : t("{0} is back to version {1}.", nameOf(m), mod.version))));
+}
 function removeMod(m) {
   ask(t("Remove {0}?", nameOf(m)), m.hasParts ? [...partsWarning(m), t("The mod is moved to the folder Removed mods, so you can bring it back.")]
     : [t("The mod is moved to the folder Removed mods, so you can bring it back. What you built with it stays in your save.")],
@@ -219,6 +229,16 @@ async function updateLauncher() {
   catch (e) { ui.busy = ui.updating = false; render(); say(e.message, true); }
 }
 const setup = () => { if (ui.busy) return; ui.step = 0; act(() => call("setup").finally(() => { ui.step = -1; }), t("Mod support is installed")); };
+const resetAll = () => ask(t("Remove all mods and tools?"), [
+  t("This takes all mods, the DCT ModKit and UE4SS out of the game in one step, also those you installed without this launcher. After that, the game runs as it did before mods."),
+  S.mods.some((m) => m.on && m.hasParts) && t("New hardware parts from your mods become normal parts in your saves as soon as the game saves without them."),
+  t("Your saves are backed up and stay as they are. What you built with mods stays in them."),
+  t("Mods, settings and tools are kept in the folder Before reset. You can bring everything back with one click.")],
+t("Remove everything"), t("Cancel"), () => act(() => call("reset"), t("All mods and tools are removed. The game is as it was before.")));
+const undoReset = () => ask(t("Bring back mods and tools?"), [
+  t("Everything comes back as it was before the reset on {0}: {1}, their settings, the DCT ModKit and UE4SS.", when(S.reset.time), S.reset.mods === 1 ? t("1 mod") : t("{0} mods", S.reset.mods)),
+  (S.mods.length > 0 || S.modkit.state === "ok") && t("What you installed since then is moved to the folder Before reset.")],
+t("Bring everything back"), t("Cancel"), () => act(() => call("undoReset", { reset: S.reset.id }), t("Your mods and tools are back")));
 const removeSupport = () => ask(t("Remove mod support?"), [
   t("Mods stop working until you install it again. Your mods and their settings stay in the game folder, and your saves are not touched."),
   S.mods.some((m) => m.on && m.hasParts) && t("New hardware parts from your mods become normal parts in your saves as soon as the game saves without them. Back up your saves first under Saves."),
@@ -240,6 +260,40 @@ function updateAll(list) {
 // Pages --------------------------------------------------------------------------
 const head = (title, text, ...controls) => h("div.head", {}, h("div", {}, h("h1", {}, title), text && h("p.dim", {}, text)), controls);
 const descOf = (m) => (INFO[m.id] ? t(INFO[m.id].desc) : m.description ?? m.summary);
+// How the last game went ---------------------------------------------------------
+const errorsOf = (m) => S.run?.errors.find((e) => e.id === m.id);
+const countErrors = (e) => (e.messages.length === 1 ? t("1 error") : t("{0} errors", e.messages.length));
+const errorName = (e) => (e.id ? nameOf(e) : "DCT ModKit");
+const copyReport = () => run("copyReport").then((r) => r !== false && say(t("Report copied. Paste it into your message to the mod's author.")));
+function showRun() {
+  dialog(true, t("Last game, {0}", when(S.run.ended)),
+    S.run.crashed && h("p", {}, t("The game crashed. A mod can be the reason, but it can also have other causes. If it happens again, turn your mods off one after the other to find out.")),
+    S.run.errors.length > 0 && h("p", {}, t("An error does not always mean that something is broken in the game. Update the mod first, or send the report to its author.")),
+    S.run.errors.map((e) => [h("h3", {}, errorName(e) + ": " + countErrors(e)), h("div.log.short", { tabindex: "0", "aria-label": errorName(e) }, e.messages.map((text) => h("div", {}, text)))]),
+    h("p.dim.small", {}, t("The report holds your mod list, the versions and these errors. Your user name is left out.")),
+    h("div.row", {}, h("button.btn", { type: "button", autofocus: true, onclick: copyReport }, t("Copy report")), h("button.alt", { type: "button", onclick: close }, t("Close"))));
+}
+function runNote() {
+  if (!S.run || S.runHidden || (!S.run.crashed && S.run.errors.length === 0)) return null;
+  const list = S.run.errors, what = list.length === 1 ? t("{0} reported {1} in the last game.", errorName(list[0]), countErrors(list[0])) : list.length > 1 ? t("Errors in the last game: {0}.", list.map(errorName).join(", ")) : "";
+  return h("div.note", {}, h("p", {}, [S.run.crashed && t("The game crashed last time."), what].filter(Boolean).join(" ")),
+    btn("link", t("Hide"), () => act(() => call("hideReport", { run: S.run.id })), { "data-k": "hiderun" }), btn("alt", t("Show details"), showRun, { "data-k": "run" }));
+}
+// The changes of all versions between the installed one and the new one.
+function newsOf(m) {
+  const up = updateOf(m);
+  if (!up) return null;
+  const news = (up.news ?? []).filter((n) => newer(n.version, m.version) && n.lines.length > 0);
+  return h("section", {}, news.length === 0 ? h("p.dim", {}, t("The author has not written what changed in {0}.", up.version)) : news.map((n) => {
+    const out = [h("h3", {}, t("New in {0}", n.version))];
+    for (const line of n.lines) {
+      if (!line.startsWith("- ")) { out.push(h("p", {}, line)); continue; }
+      if (out.at(-1).tagName !== "UL") out.push(h("ul", {}));
+      out.at(-1).append(h("li", {}, line.slice(2)));
+    }
+    return out;
+  }), h("button.link", { type: "button", onclick: () => run("open", { what: "page", mod: m.id }) }, t("View on GitHub")));
+}
 const storeOf = (m) => S.store.find((r) => r.id === m.id);
 const updateOf = (m) => { const r = storeOf(m); return r && newer(r.version, m.version) ? r : null; };
 function bars(id) {
@@ -266,8 +320,8 @@ function modList(mods, filters, row, details) {
         const r = row(m), sel = m.id === ui.sel;
         return [h("div.item" + (sel ? ".sel" : "") + (r.off ? ".off" : ""), {},
           h("button.pick", { type: "button", "aria-pressed": wide.matches ? String(sel) : null, "aria-expanded": wide.matches ? null : String(sel), "data-k": "p" + m.id, onclick: () => pick(m.id) },
-            r.no && h("span.no", {}, r.no), h("span.t", {}, h("b", {}, nameOf(m)), h(m.problem || m.partial ? "span.d.bad" : "span.d", {}, m.problem || (m.partial && t("Runs without code patches")) || descOf(m)))),
-          r.tag && h("span.tag" + (r.strong ? "" : ".grey"), {}, r.tag), r.control), sel && !wide.matches && panel(m)];
+            r.no && h("span.no", {}, r.no), h("span.t", {}, h("b", {}, nameOf(m)), h(m.problem || m.partial || r.bad ? "span.d.bad" : "span.d", {}, m.problem || (m.partial && t("Runs without code patches")) || r.bad || descOf(m)))),
+          r.experimental && h("span.tag.exp", {}, t("Experimental")), r.tag && h("span.tag" + (r.strong ? "" : ".grey"), {}, r.tag), r.control), sel && !wide.matches && panel(m)];
       }).flat(), shown.length === 0 && h("div.empty", {}, h("p", {}, t("No mod matches.")), h("button.link", { type: "button", onclick: () => { ui.query = ""; ui.filter = "all"; render(); } }, t("Show all")))),
       wide.matches && chosen && panel(chosen))];
 }
@@ -283,7 +337,8 @@ function pageMods() {
       btn("btn", ups.length === 1 ? t("Update") : t("Update all"), () => updateAll(ups), { disabled: ui.busy || S.running })),
     modList(order, [["all", t("All"), () => true], ["on", t("On"), (m) => m.on], ["off", t("Off"), (m) => !m.on]], (m) => {
       const up = updateOf(m);
-      return { no: order.indexOf(m) + 1, off: !m.on, strong: !!up, tag: up ? t("New version") : storeOf(m)?.experimental && t("Experimental"),
+      const bad = errorsOf(m);
+      return { no: order.indexOf(m) + 1, bad: bad && t("{0} in the last game", countErrors(bad)), off: !m.on, strong: !!up, experimental: storeOf(m)?.experimental, tag: up && t("New version"),
         control: !m.blocked && h("button.switch", { type: "button", "aria-pressed": String(m.on), "aria-label": t("Use {0}", nameOf(m)), disabled: ui.busy || S.running, "data-k": "t" + m.id, onclick: () => toggle(m) }, h("i")) };
     }, (m) => {
       const i = order.indexOf(m), up = updateOf(m), off = { disabled: ui.busy || S.running };
@@ -295,11 +350,13 @@ function pageMods() {
           h("p", {}, t("This mod also wants to change game code, and you have not allowed that. The rest of it runs in the game anyway.")),
           h("div.row", {}, btn("btn", t("Allow code patches"), () => allowCode(m), { ...off, "data-k": "allow" }), btn("alt", t("Turn off completely"), () => toggle(m), { ...off, "data-k": "alloff" }))),
         descOf(m) && h("p", {}, descOf(m)), bars(m.id),
-        up && btn("btn", t("Update to {0}", up.version), () => installMod(up), off),
+        errorsOf(m) && h("section", {}, h("h3", {}, t("{0} in the last game", countErrors(errorsOf(m)))), h("p.wrap", {}, errorsOf(m).messages[0].split("\n")[0]),
+          h("div.row", {}, btn("alt", t("Show details"), showRun, { "data-k": "runmod" }))),
+        up && btn("btn", t("Update to {0}", up.version), () => installMod(up), off), newsOf(m),
         settingsOf(m),
         order.length > 1 && h("section", {}, h("h3", {}, t("Load order: place {0}", i + 1)), h("div.row", {},
           i > 0 && move(m.id, t("Load earlier"), "earlier"), i < order.length - 1 && move(order[i + 1].id, t("Load later"), "later"))),
-        h("section", {}, h("div.row", {}, btn("alt", t("Open folder"), () => run("open", { what: "mod", mod: m.id })), btn("alt.bad", t("Remove"), () => removeMod(m), off)))];
+        h("section", {}, h("div.row", {}, btn("alt", t("Open folder"), () => run("open", { what: "mod", mod: m.id })), S.older[m.id] && btn("alt", t("Go back to {0}", S.older[m.id]), () => goBack(m), { ...off, "data-k": "back" }), btn("alt.bad", t("Remove"), () => removeMod(m), off)))];
     })];
 }
 function pageGet() {
@@ -313,7 +370,7 @@ function pageGet() {
     S.missing.length > 0 && h("div.note", {}, h("p", {}, t("Mods by {0} could not be loaded. Try again later.", S.missing.join(", ")))),
     mods.length > 0 && modList(mods, mods.some((r) => r.community) ? [["all", t("All"), () => true], ["own", "MajinBarx", (r) => !r.community], ["community", t("Community"), (r) => r.community]] : [["all", t("All"), () => true]], (r) => {
       const { have, up } = state(r);
-      return { strong: r.community, tag: have && !up ? t("Installed") : r.community ? t("Community") : r.experimental && t("Experimental"), control: (!have || up) && button(r, up, "i") };
+      return { strong: r.community && (!have || !!up), experimental: r.experimental, tag: have && !up ? t("Installed") : r.community && t("Community"), control: (!have || up) && button(r, up, "i") };
     }, (r) => {
       const { have, up } = state(r);
       return [h("div", {}, h("h2", {}, nameOf(r)), h("p.dim", {}, t("by {0}", r.author) + ", " + t("version {0}", r.version))),
@@ -321,7 +378,7 @@ function pageGet() {
         r.experimental && h("p", {}, t("Experimental: it may not work in every situation yet.")),
         r.community && h("p", {}, t("Community mod: it can run its own code on your PC when the game starts. Only install mods from people you trust.")),
         h("section", {}, h("div.row", {}, have && !up ? h("b", {}, t("Installed")) : button(r, up, "d"),
-          h("button.link", { type: "button", onclick: () => run("open", { what: "page", mod: r.id }) }, t("View on GitHub"))))];
+          !up && h("button.link", { type: "button", onclick: () => run("open", { what: "page", mod: r.id }) }, t("View on GitHub")))), up && newsOf(have)];
     })];
 }
 const clock = (time) => new Date(time).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
@@ -431,11 +488,14 @@ function pageSettings() {
     row(t("Game folder"), S.game, btn("alt", t("Choose another folder"), chooseFolder)),
     row(t("Mod support"), t("{0} and DCT ModKit {1} are installed. Repair puts their files back if mods stopped working.", S.ue4ss.version ? "UE4SS " + S.ue4ss.version : "UE4SS", S.modkit.version),
       btn("alt", t("Repair"), setup, { disabled: ui.busy || S.running }), btn("alt.bad", t("Remove"), removeSupport, { disabled: ui.busy || S.running, "aria-label": t("Remove mod support") })),
+    row(t("Remove everything"), t("Takes all mods, the DCT ModKit and UE4SS out of the game in one step. The game is then as it was before mods. You can bring everything back."),
+      S.reset && btn("link", t("Undo last reset"), undoReset, { disabled: ui.busy || S.running }), btn("alt.bad", t("Remove everything"), resetAll, { disabled: ui.busy || S.running, "data-k": "reset" })),
+    row(t("Problem report"), t("Your mod list, versions and the errors of the last game, to send to a mod's author. Your user name is left out."), btn("alt", t("Copy report"), copyReport)),
     row(t("Backups and removed mods"), S.documents, btn("alt", t("Open folder"), () => run("open", { what: "documents" }))),
     row("DCT Launcher", t("You have version {0}.", S.version), btn("link", t("What's new"), () => run("open", { what: "launcherPage" })),
       btn("alt", t("Check for updates"), () => act(() => call("checkLauncher"), (v) => (v ? t("DCT Launcher {0} is available.", v) : t("You have the newest version."))))))];
 }
-const run = (cmd, args) => call(cmd, args).catch((e) => say(e.message, true));
+const run = (cmd, args) => call(cmd, args).catch((e) => { say(e.message, true); return false; });
 const go = (tab) => { Object.assign(ui, { tab, sel: null, filter: "all", query: "", had: S.mods.map((m) => m.id) }); render(); scrollTo(0, 0); loadSettings(); };
 
 function pageSetup() {
@@ -447,7 +507,8 @@ function pageSetup() {
         : t("The launcher could not find DataCenter Tycoon in your Steam libraries. Choose its folder to continue.")),
       S.game && h("div", {}, h("b", {}, t("Game folder")), h("p.wrap", {}, S.game)),
       S.game ? btn("link", t("Choose another folder"), chooseFolder) : btn("big.black", t("Choose game folder"), chooseFolder),
-      S.game && (working ? h("b", {}, t("Installing. Keep the game closed.")) : btn("big.black", t("Install mod support"), setup, { "data-k": "setup" }))),
+      S.game && (working ? h("b", {}, t("Installing. Keep the game closed.")) : btn("big.black", t("Install mod support"), setup, { "data-k": "setup" })),
+      S.reset && !working && [h("p", {}, t("All mods and tools were removed on {0}.", when(S.reset.time))), btn("alt", t("Bring everything back"), undoReset, { disabled: ui.busy || S.running, "data-k": "undo" })]),
     h("ol", {}, STEPS.map(([name, hint], i) => h("li" + (at > i ? ".done" : at === i ? ".now" : ""), {}, h("div", {}, h("h2", {}, t(name)), h("p", {}, t(hint))), h("b", {}, at > i ? t("Done") : at === i ? t("Working…") : "")))));
 }
 const chooseFolder = () => act(() => call("chooseFolder"));
@@ -487,6 +548,7 @@ function render() {
         ? h("p", { role: "status" }, t("Downloading DCT Launcher {0}. The launcher closes and opens again by itself.", S.launcherUpdate))
         : [h("p", {}, t("DCT Launcher {0} is available. You have {1}.", S.launcherUpdate, S.version)),
           btn("link", t("What's new"), () => run("open", { what: "launcherPage" })), btn("btn", t("Update launcher"), updateLauncher)]),
+      runNote(),
       S.modkitUpdate && h("div.note", {}, h("p", {}, t("DCT ModKit {0} is available.", S.modkitUpdate)), btn("btn", t("Update ModKit"), setup, { disabled: ui.busy || S.running })),
       { mods: pageMods, get: pageGet, saves: pageSaves, create: pageCreate, settings: pageSettings }[ui.tab]()].flat(Infinity)));
     const now = document.querySelector("[data-scroll]");

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.0 (pre-release)
+
+- **How the last game went:** after you close the game, the launcher shows which mods reported errors and whether the game crashed. **Copy report** puts your mod list, the versions and the errors into a text for the mod's author, without your user name
+- **What's new:** before you update a mod, you see what its author wrote about the changes
+- **Go back:** if an update causes trouble, one click brings back the version you had before, with its settings
+- **Remove everything** under Settings takes all mods, the DCT ModKit and UE4SS out of the game in one step. Your saves are backed up, and one click brings everything back
+- Mods from MajinBarx's other GitHub projects are no longer shown as community mods
+- The **Experimental** badge stays visible next to **Installed**, **New version** and **Community**
+
 ## 0.8.1 (pre-release)
 
 - GitHub only answers 60 requests per hour. When they are used up, the launcher now says so and names the time when it works again, instead of blaming your connection
