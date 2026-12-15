@@ -2,8 +2,8 @@
 
 A Windows app that gets DataCenter Tycoon ready for mods and manages them. Unofficial community project. Up to version 0.10 it was called DCT Launcher.
 
-- Finds the game through Steam and installs UE4SS 4.0.0 and the [DCT ModKit](https://github.com/MajinBarx/DCTModKit)
-- Installs and updates mods from [DCT-Mods](https://github.com/MajinBarx/DCT-Mods) and from approved community projects, or from a ZIP you drop into the window
+- Finds the game through Steam and installs UE4SS 4.0.0 and the [DCT ModKit](https://github.com/ModworksDCT/DCTModKit)
+- Installs and updates mods from [DCT-Mods](https://github.com/ModworksDCT/DCT-Mods) and from approved community projects, or from a ZIP you drop into the window
 - Turns mods on and off, changes their order and removes them. Changes wait until you apply them
 - Installs the mods a mod needs along with it
 - Keeps several profiles of mods with their own settings, for example "Solo" and "Co-op", and shares them as a code
@@ -17,7 +17,7 @@ A Windows app that gets DataCenter Tycoon ready for mods and manages them. Unoff
 
 This is an early version. Back up your saves before you rely on it.
 
-1. Download `ModRack-Launcher.exe` from the [latest release](https://github.com/MajinBarx/DCT-Launcher/releases).
+1. Download `ModRack-Launcher.exe` from the [latest release](https://github.com/ModworksDCT/DCT-Launcher/releases).
 2. Start it. No installation is needed, and you can put the file anywhere.
 3. Choose **Install mod support**, then pick mods under **Get mods**.
 
@@ -34,11 +34,11 @@ something goes wrong, you keep your current version. Older launchers have to be 
 
 ## Community mods
 
-**Get mods** also shows mods from the community projects in [sources.json](https://github.com/MajinBarx/DCT-Mods/blob/main/sources.json).
+**Get mods** also shows mods from the community projects in [sources.json](https://github.com/ModworksDCT/DCT-Mods/blob/main/sources.json).
 They are marked with "Community" and the author's name. A project is reviewed before it is added, but its later
 versions are not reviewed one by one. Mods can run their own code on your PC, so only install mods from people you trust.
 
-Want your mods in the launcher? See [how to add your repo](https://github.com/MajinBarx/DCT-Mods/blob/main/CONTRIBUTING.md).
+Want your mods in the launcher? See [how to add your repo](https://github.com/ModworksDCT/DCT-Mods/blob/main/CONTRIBUTING.md).
 
 ## Language
 
@@ -51,7 +51,7 @@ and translate the right side. The tests report missing texts.
 ## Mod settings
 
 Mods can offer settings, such as the language or a key. Choose a mod under **My mods** to see them. Changes are saved at once.
-Modders describe them in `mod.json`: see [Settings for players](https://github.com/MajinBarx/DCTModKit#settings-for-players).
+Modders describe them in `mod.json`: see [Settings for players](https://github.com/ModworksDCT/DCTModKit#settings-for-players).
 
 ## What it changes
 

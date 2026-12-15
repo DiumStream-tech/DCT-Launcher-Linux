@@ -23,12 +23,12 @@ public sealed record News(string Version, List<string> Lines);
 /// <summary>A GitHub repo with mods. Mods: the only ids it may offer, or null for our own repos.</summary>
 public sealed record Source(string Repo, string Author, IReadOnlyList<string>? Mods = null)
 {
-    public static readonly Source Own = new("MajinBarx/DCT-Mods", "MajinBarx");
-    public static readonly Source Kit = new("MajinBarx/DCTModKit", "MajinBarx");
-    public static readonly Source Launcher = new("MajinBarx/DCT-Launcher", "MajinBarx");
+    public static readonly Source Own = new("ModworksDCT/DCT-Mods", "MajinBarx");
+    public static readonly Source Kit = new("ModworksDCT/DCTModKit", "MajinBarx");
+    public static readonly Source Launcher = new("ModworksDCT/DCT-Launcher", "MajinBarx");
 
     /// <summary>The GitHub accounts of MajinBarx. Repos may move between them with a GitHub transfer.</summary>
-    public static readonly string[] OwnAccounts = ["MajinBarx", "ModworksDCT"];
+    public static readonly string[] OwnAccounts = ["ModworksDCT", "MajinBarx"];
 
     /// <summary>Decided by the GitHub account, because anyone could write any author into the list.</summary>
     public bool Community => !OwnAccounts.Contains(Repo.Split('/')[0], StringComparer.OrdinalIgnoreCase);

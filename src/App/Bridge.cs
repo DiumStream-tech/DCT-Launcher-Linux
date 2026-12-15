@@ -374,8 +374,8 @@ sealed class Bridge
             case "documents": Directory.CreateDirectory(_env.DocumentsDir); Shell(_env.DocumentsDir); break;
             case "backups": Directory.CreateDirectory(_env.BackupsDir); Shell(_env.BackupsDir); break;
             case "removed": Directory.CreateDirectory(_env.RemovedDir); Shell(_env.RemovedDir); break;
-            case "launcherPage": Shell("https://github.com/MajinBarx/DCT-Launcher/releases"); break;
-            case "addMods": Shell("https://github.com/MajinBarx/DCT-Mods/blob/main/CONTRIBUTING.md"); break;
+            case "launcherPage": Shell("https://github.com/ModworksDCT/DCT-Launcher/releases"); break;
+            case "addMods": Shell("https://github.com/ModworksDCT/DCT-Mods/blob/main/CONTRIBUTING.md"); break;
             case "page":
                 var r = (await _releases.Mods(false)).Mods.FirstOrDefault(r => r.Id == mod);
                 if (r != null && new Source(r.Repo, r.Author).Holds(r.Page)) Shell(r.Page);
