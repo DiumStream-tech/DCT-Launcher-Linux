@@ -11,6 +11,11 @@
 - Backups show which saves they hold
 - **Make mods** is gone: creating, checking and packing mods and finding game values move to the DCT ModKit. **Watch the log** is now under Settings
 
+## 0.10.2 (pre-release)
+
+- Mods and the DCT ModKit can also come from the GitHub account **ModworksDCT**. They count as MajinBarx's own mods, not as community mods. Downloads from any other account are still refused, and every download still needs a matching checksum
+- If a repo of MajinBarx moves to ModworksDCT, the launcher finds its mod list and releases there
+
 ## 0.10.1 (pre-release)
 
 - **Mods with new buildables** (DCT ModKit 0.6.0): before such a mod goes off, is removed or a profile switch turns it off, the launcher warns you and backs up your saves. Without the mod, a save loses the placed buildables and their cables
