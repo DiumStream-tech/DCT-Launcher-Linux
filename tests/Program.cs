@@ -507,6 +507,7 @@ try
     var lo = game.Mods + @"\load_order.txt";
     File.WriteAllText(lo, "# mine\r\n" + File.ReadAllText(lo));
     Ok(mods.Get("QB") is { Multiplayer: "any", Requires.Count: 1 } && mods.Get("QB").Requires["QA"] == "1.0.0" && mods.Get("QA").Multiplayer == "host_only", "mod.json: requires and multiplayer are read");
+    Ok(ModFolder.RequiresOf(System.Text.Json.JsonDocument.Parse("{\"requires\":{\"QA\":\"\",\"QX\":\" \"}}").RootElement) is { Count: 2 } any && any["QA"] == "" && any["QX"] == "", "mod.json: an empty version in requires means any version");
     var ids = mods.List().Where(m => ModFolder.IsId(m.Id)).Select(m => m.Id).Distinct().ToList();
     var wantOrder = ids.Where(i => i is not ("QA" or "QB" or "QC")).Prepend("QA").Prepend("QB").Prepend("QC").ToList();
     var loBefore = File.ReadAllText(lo);
