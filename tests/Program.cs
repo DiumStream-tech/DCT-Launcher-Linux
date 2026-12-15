@@ -652,6 +652,16 @@ try
     Ok(Releases.ParseLauncher($"[{Exe("v1.0.0", false, "ModRack-Launcher.exe")},{Exe("v1.0.0", false)}]") is { Version: "1.0.0" } twoNames && twoNames.Url.EndsWith("/ModRack-Launcher.exe")
         && Releases.ParseLauncher($"[{Exe("v1.1.0", false, "ModRack-Launcher.exe")},{Exe("v1.0.0", false)}]")?.Version == "1.1.0"
         && Releases.ParseLauncher($"[{Exe("v1.0.0", false)}]")?.Version == "1.0.0", "launcher: takes ModRack-Launcher.exe, and DCT-Launcher.exe from older releases");
+    string MovedExe(string tag, string name) => Exe(tag, false, name).Replace("github.com/MajinBarx/DCT-Launcher/", "github.com/ModworksDCT/DCT-Launcher/");
+    Ok(Releases.ParseLauncher($"[{MovedExe("v1.0.1", "ModRack-Launcher.exe")}]") is { Version: "1.0.1" } movedNew && movedNew.Url.StartsWith("https://github.com/ModworksDCT/DCT-Launcher/releases/download/")
+        && Releases.ParseLauncher($"[{MovedExe("v1.0.1", "DCT-Launcher.exe")}]")?.Version == "1.0.1"
+        && Releases.ParseLauncher($"[{Exe("v1.0.1", false).Replace("github.com/MajinBarx/", "github.com/eve/")}]") == null,
+        "moved launcher: both exe names under ModworksDCT/DCT-Launcher are taken, other accounts are not");
+    var movedNet = new Dictionary<string, string> { ["api.github.com/repos/ModworksDCT/DCT-Launcher/"] = $"[{MovedExe("v9.0.0", "ModRack-Launcher.exe")},{MovedExe("v9.0.0", "DCT-Launcher.exe")}]", ["ModworksDCT/DCT-Launcher/releases/download/v9.0.0/ModRack-Launcher.exe"] = "new exe" };
+    var movedUpd = new Releases(At("data8m"), new FakeNet(movedNet));
+    var movedLatest = await movedUpd.Launcher(true);
+    Ok(movedLatest is { Version: "9.0.0" } && File.ReadAllText(await movedUpd.Download(movedLatest)) == "new exe",
+        "moved launcher: found, offered and downloaded from ModworksDCT when MajinBarx/DCT-Launcher is gone");
     var parent = Path.Combine(root, "folders");
     Directory.CreateDirectory(Path.Combine(parent, "DCT Launcher", "Backups"));
     Ok(Env.Renamed(parent) == Path.Combine(parent, "ModRack Launcher") && Directory.Exists(Path.Combine(parent, "ModRack Launcher", "Backups")) && !Directory.Exists(Path.Combine(parent, "DCT Launcher")),
