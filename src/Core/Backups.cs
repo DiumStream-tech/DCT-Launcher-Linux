@@ -2,7 +2,11 @@ using System.Globalization;
 
 namespace DctLauncher;
 
-public sealed record Backup(string Id, DateTime Time, string Reason, int Files, long Bytes);
+public sealed record Backup(string Id, DateTime Time, string Reason, int Files, long Bytes)
+{
+    /// <summary>The saves in it: path inside SaveGames and size. At most 50.</summary>
+    public List<(string Name, long Bytes)> Saves { get; init; } = [];
+}
 
 public sealed class Backups(Env env)
 {
@@ -24,6 +28,9 @@ public sealed class Backups(Env env)
         return Read(final);
     }
 
+    /// <summary>The backup of the day: only if there is none from today yet. Null if nothing was copied.</summary>
+    public Backup? Daily() => List().Any(b => b.Time.Date == DateTime.Today) ? null : Create("Daily backup");
+
     public List<Backup> List() => !Directory.Exists(env.BackupsDir) ? [] :
         [.. Directory.EnumerateDirectories(env.BackupsDir).Select(Read).OfType<Backup>()
             .OrderByDescending(b => b.Time).ThenByDescending(b => b.Id, StringComparer.Ordinal)];
@@ -34,7 +41,8 @@ public sealed class Backups(Env env)
         : reason.StartsWith("Before turning off ") ? F($"Before turning off {reason["Before turning off ".Length..]}")
         : reason.StartsWith("Before going back to an older version of ") ? F($"Before going back to an older version of {reason["Before going back to an older version of ".Length..]}")
         : reason.StartsWith("Before switching to the profile ") ? F($"Before switching to the profile {reason["Before switching to the profile ".Length..]}")
-        : reason.StartsWith("Before removing ") ? F($"Before removing {reason["Before removing ".Length..]}") : T(reason);
+        : reason.StartsWith("Before removing ") ? F($"Before removing {reason["Before removing ".Length..]}")
+        : reason == "Daily backup" ? T("Daily backup") : T(reason);
 
     static Backup? Read(string dir)
     {
@@ -45,7 +53,11 @@ public sealed class Backups(Env env)
         var reasonFile = Path.Combine(dir, "reason.txt");
         var files = new DirectoryInfo(saves).GetFiles("*.sav", SearchOption.AllDirectories);
         return new Backup(id, time, File.Exists(reasonFile) ? File.ReadAllText(reasonFile).Trim() : "",
-            files.Length, files.Sum(f => f.Length));
+            files.Length, files.Sum(f => f.Length))
+        {
+            Saves = [.. files.OrderBy(f => f.FullName, StringComparer.OrdinalIgnoreCase).Take(50)
+                .Select(f => (Path.GetRelativePath(saves, f.FullName), f.Length))],
+        };
     }
 
     /// <summary>Copies a backup over the current saves, after backing those up. Saves with other names stay.</summary>

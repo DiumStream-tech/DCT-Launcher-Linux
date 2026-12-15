@@ -65,7 +65,7 @@ static class Updater
         if (EventWaitHandle.TryOpenExisting(EventName(pid), out var ready)) using (ready) ready.Set();
         var error = old == null || old.WaitForExit(30000) ? Replace(Environment.ProcessPath!, target) : T("The old version did not close.");
         if (error != null)
-            MessageBox.Show(T("The launcher could not be updated. You still have your current version.") + "\n\n" + error, "DCT Launcher", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(T("The launcher could not be updated. You still have your current version.") + "\n\n" + error, "ModRack Launcher", MessageBoxButtons.OK, MessageBoxIcon.Error);
         if (old is not { HasExited: false }) Run(target, error == null ? [.. rest, Done] : rest).Dispose();
         return true;
     }

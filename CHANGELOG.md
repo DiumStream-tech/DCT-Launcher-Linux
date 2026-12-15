@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.0 (not released yet)
+
+- **New name and look:** the launcher is now the **ModRack Launcher**, with a new design where your mods sit in a rack, slot by slot. New icon and the Sofia Sans fonts
+- **Changes wait until you apply them:** turning mods on or off and changing their order collects in a bar at the top. **Apply changes** does all of it at once, with one backup if needed. **Discard** forgets it
+- **Share code** turns a profile into a code with its mods, order and settings. **Add a code** makes a new profile from it and offers to install mods you don't have yet
+- Mods that list other mods under `requires` bring them along. You see which ones before anything is installed
+- **Get mods** shows how often each mod was downloaded and sorts by downloads, newest or name. If the author writes `Game build: 27393617` in the release text, you see whether the mod was tested with your game build
+- **Back up saves every day you play** (on by default) and **Close the launcher when the game starts** (off by default) under Settings
+- Backups show which saves they hold
+- **Make mods** is gone: creating, checking and packing mods and finding game values move to the DCT ModKit. **Watch the log** is now under Settings
+
 ## 0.10.1 (pre-release)
 
 - **Mods with new buildables** (DCT ModKit 0.6.0): before such a mod goes off, is removed or a profile switch turns it off, the launcher warns you and backs up your saves. Without the mod, a save loses the placed buildables and their cables

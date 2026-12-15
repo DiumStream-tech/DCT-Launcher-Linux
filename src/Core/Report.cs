@@ -112,7 +112,7 @@ public sealed partial class Report(Env env, Game game)
     {
         var run = Last(mods);
         var b = new StringBuilder();
-        b.Append($"DCT Launcher {launcher}, DCT ModKit {Or(Installer.ModKitState(game).Version)}, UE4SS {Or(Installer.Ue4ssState(game).Version)}, Windows {Environment.OSVersion.Version.Build}\n");
+        b.Append($"ModRack Launcher {launcher}, DCT ModKit {Or(Installer.ModKitState(game).Version)}, UE4SS {Or(Installer.Ue4ssState(game).Version)}, Windows {Environment.OSVersion.Version.Build}\n");
         b.Append(run == null ? "The game has not run with mods yet.\n" : $"Last game ended {run.Ended.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)}{(run.Crashed ? " with a crash" : "")}.\n");
         b.Append("\nMods in load order:\n");
         foreach (var m in mods) b.Append($"- {m.Id} {m.Version}{(!m.On ? " (off)" : m.Partial ? " (without its code patches)" : "")}\n");

@@ -1,5 +1,5 @@
 // Runs the launcher core against a made-up game folder. Downloads are real.
-// Usage: dotnet run --project tests [-- <dump folder to test the value search with>]
+// Usage: dotnet run --project tests
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Net;
@@ -237,17 +237,12 @@ try
     Ok(File.ReadAllText(Path.Combine(env.BackupsDir, backups.List()[0].Id, "SaveGames", "a.sav")) == "two", "restore backs up the current save first");
     Ok(Throws(() => backups.Restore(@"..\..\x")) != "", "restore refuses unknown ids");
 
-    // Workshop
-    var shop = new Workshop(env, game, mods);
+    // Game log
+    var log = new GameLog(game);
     Directory.CreateDirectory(Path.GetDirectoryName(game.Log)!);
     File.WriteAllText(game.Log, "[2026-12-12 23:11:42.4448620] Console created\nnot ours\n[2026-12-12 23:11:45.0093954] [Lua] [DCTModKit] \nLongerCables on\n\n  QuickHands off\n[2026-12-12 23:11:47.9463130] [Lua] [Other] Hi\n");
-    Ok(shop.Log(true).Count == 3 && shop.Log(true)[1] == "LongerCables on" && shop.Log(true)[2] == "  QuickHands off", "log of mods keeps messages with several lines");
-    Ok(shop.Log(false).Count == 6, "the whole log is shown too");
-    Ok(shop.Create("My first mod", "values") == "MyFirstMod" && mods.Get("MyFirstMod").On, "creates a value mod");
-    Ok(Throws(() => shop.Create("my First mod", "lua")).Contains("already"), "refuses a second mod with the same id");
-    shop.Create("Lua one", "lua"); shop.Create("Patch one", "patch");
-    Ok(!mods.Get("PatchOne").On, "new patch mod starts off");
-    Ok(shop.Check("PatchOne").All(i => i.StartsWith("mod.json")), "patch template has no mistakes");
+    Ok(log.Lines(true).Count == 3 && log.Lines(true)[1] == "LongerCables on" && log.Lines(true)[2] == "  QuickHands off", "log of mods keeps messages with several lines");
+    Ok(log.Lines(false).Count == 6, "the whole log is shown too");
 
     // New hardware parts
     string ModWith(string id, string json, string more = ",\"min_modkit\":\"0.3.0\"")
@@ -264,12 +259,9 @@ try
     Directory.CreateDirectory(game.Mods + @"\_dump");
     File.WriteAllText(game.Mods + @"\_dump\assets.json", """{"asset:/Game/DCT/Data/DA_DCT_HardwareCatalog.DA_DCT_HardwareCatalog":{"Parts":{"type":"ArrayProperty","value":[{"ID":"ram_256","BuildDefinition":"B /P/DA_Part_ram_256.DA_Part_ram_256"},{"ID":"ram_512","BuildDefinition":"B /P/DA_Part_ram_256.DA_Part_ram_512"}]}}}""");
     const string good = """{"parts":[{"id":"ram_512","base":"ram_256","name":"512 GB","price":4500,"set":{"RamGB":512,"PowerWatts":24.5}}]}""";
-    Ok(shop.Check(ModWith("PartsA", good)).Count == 0, "parts: a correct part has no mistakes, also if it was active for the value list");
-    Ok(shop.Check(ModWith("PartsB", good, "")) is [var dup, var min] && dup.Contains("PartsA") && min.Contains("min_modkit"), "parts: finds an id of another mod and a missing min_modkit");
-    var bads = shop.Check(ModWith("PartsB", """{"parts":[{"id":"RAM 1","base":"ram_256","name":"x"},{"id":"cpu_1","base":"ram_256","name":"x"},{"id":"ram_256","base":"ram_256","name":"x"},{"id":"ram_2","base":"ram_9","name":""},{"id":"ram_3","base":"ram_256","name":"x","price":1.5,"set":{"Tier":0.5,"RamGB":-1,"Speed":1}},7,{"id":"ram_3","base":"ram_256","name":"x"}]}"""));
-    Ok(bads.Count == 11 && new[] { "look like", "must start with ram_", "game already", "ram_9", "must be a text", "\"price\"", "\"Tier\"", "\"RamGB\" must be a number", "Speed", "curly", "twice" }.All(x => bads.Count(i => i.Contains(x)) == 1), "parts: finds every kind of mistake: " + string.Join(" | ", bads));
-    Ok(shop.Check(ModWith("PartsB", "{\"parts\":[]}")) is [var empty] && empty.Contains("empty") && shop.Check(ModWith("PartsB", "[]")) is [var bare] && bare.Contains("missing"), "parts: an empty or bare list is a mistake");
-    mods.Remove("PartsA"); mods.Remove("PartsB");
+    ModWith("PartsA", good);
+    Ok(mods.Get("PartsA") is { HasParts: true, InSaves: true }, "parts: a mod with parts/*.json is known");
+    mods.Remove("PartsA");
 
     // New buildables (ModKit 0.6.0)
     string Buildables(string id, string json, string more = ",\"min_modkit\":\"0.6.0\"")
@@ -288,12 +280,8 @@ try
     File.WriteAllText(api, "VERSION = \"0.6.0\"");
     File.WriteAllText(game.Mods + @"\_dump\settings.json", """{"asset:/Game/DCT/Data/Build/DA_Build_NetworkSwitch8.DA_Build_NetworkSwitch8":{}}""");
     const string goodBuild = """{"buildables":[{"id":"FiberSwitch","base":"NetworkSwitch8","name":"Fiber switch","description":"d","category":"Network","price":900,"refund":0.75,"unlock_level":3,"max_cable_m":60,"outputs":14,"picture":"picture.png","model":{"file":"models/box.obj","up":"z","scale":100,"keep":["a"]}}]}""";
-    Ok(shop.Check(Buildables("BuildA", goodBuild)) is [] && mods.Get("BuildA") is { HasBuildables: true, InSaves: true, HasParts: false }, "buildables: a correct buildable has no mistakes: " + string.Join(" | ", shop.Check("BuildA")));
-    Ok(shop.Check(Buildables("BuildB", goodBuild.Replace("FiberSwitch", "fiberswitch"), "")) is [var bdup, var bmin] && bdup.Contains("BuildA") && bmin.Contains("0.6.0"), "buildables: finds an id of another mod and a missing min_modkit");
-    var bbads = shop.Check(Buildables("BuildB", """{"buildables":[{"id":"1x","base":"NetworkSwitch8","name":"x"},{"id":"NetworkSwitch8","base":"NetworkSwitch8","name":"x"},{"id":"B1","base":"Nope","name":" "},{"id":"B2","base":"NetworkSwitch8","name":"x","price":1.5,"refund":2,"unlock_level":0,"max_cable_m":2000,"outputs":129},7,{"id":"b2","base":"NetworkSwitch8","name":"x"},{"id":"B3","base":"NetworkSwitch8","name":"x","picture":"../p.png"},{"id":"B4","base":"NetworkSwitch8","name":"x","picture":"gone.png","model":"models/gone.obj"},{"id":"B5","base":"NetworkSwitch8","name":"x","model":"m.fbx"},{"id":"B6","base":"NetworkSwitch8","name":"x","model":{"file":"models/flat.obj","up":"x","scale":0,"keep":"a"}},{"id":"B7","base":"NetworkSwitch8","name":"x","model":{"file":"models/lost.obj"}},{"id":"B8","base":"NetworkSwitch8","name":"x","model":3}]}"""));
-    var bkinds = new[] { "\"id\" must look like", "game already has a buildable", "Nope is not", "\"name\" must be a text", "\"price\" must be a whole number from 0 to 1000000000000", "\"refund\" must be a number from 0 to 1", "\"unlock_level\"", "\"max_cable_m\"", "\"outputs\" must be a whole number from 1 to 128", "curly", "twice", ".png or .jpg", "picture gone.png is missing", "model models/gone.obj is missing", "must be an .obj", "\"up\"", "\"scale\"", "\"keep\"", "has no faces", "needs gone.mtl", "a file name or an object" };
-    Ok(bbads.Count == bkinds.Length && bkinds.All(x => bbads.Count(i => i.Contains(x)) == 1), "buildables: finds every kind of mistake: " + string.Join(" | ", bbads));
-    Ok(shop.Check(Buildables("BuildB", "{\"buildables\":[]}")) is [var bempty] && bempty.Contains("empty"), "buildables: an empty list is a mistake");
+    Buildables("BuildA", goodBuild);
+    Ok(mods.Get("BuildA") is { HasBuildables: true, InSaves: true, HasParts: false, MinModKit: "0.6.0" }, "buildables: a mod with buildables/*.json is known");
     // Without the mod, a save loses the buildables, so an update with code patches keeps it on like a mod with parts.
     var buildDir = mods.DirOf(mods.Get("BuildA"));
     Directory.CreateDirectory(buildDir + @"\patches");
@@ -301,25 +289,11 @@ try
     var buildZip = root + @"\BuildA.zip";
     ZipFile.CreateFromDirectory(buildDir, buildZip, CompressionLevel.Fastest, true);
     Ok(mods.Inspect(buildZip) is { HasBuildables: true, InSaves: true, ChangesCode: true } && mods.Install(buildZip) is { On: true, Partial: true }, "buildables: an update keeps the mod on, only the code patches wait");
-    mods.Remove("BuildA"); mods.Remove("BuildB");
+    mods.Remove("BuildA");
     File.WriteAllText(api, "VERSION = \"0.3.0\"");
     Directory.Delete(game.Mods + @"\_dump", true);
     File.WriteAllText(api, apiText);
 
-    if (args.Length > 0) Util.CopyDir(args[0], game.Mods + @"\_dump");
-    if (shop.HasDump)
-    {
-        Ok(shop.Check("MyFirstMod").All(i => i.StartsWith("mod.json")), "tweak template matches the real value list");
-        var v = shop.Find("maxcablelength");
-        Ok(v.Count >= 1, "finds MaxCableLength: " + (v.Count > 0 ? v[0] : null));
-        Ok(shop.Find("AccentColor").Any(x => x.Property == "AccentColor.R"), "finds values inside structs");
-        File.WriteAllText(game.Mods + @"\MyFirstMod\tweaks\values.json", "{\"tweaks\":[{\"target\":\"settings:DCTSupplySettings\",\"mul\":{\"Nope\":2}},{\"target\":\"x\"}]}");
-        Ok(shop.Check("MyFirstMod").Count(i => i.Contains("Nope") || i.Contains("must start")) == 2, "finds wrong targets and names");
-    }
-    File.WriteAllText(game.Mods + @"\PatchOne\patches\patch.json", "{\"patches\":[{\"find\":\"84 C0 74 ?? 48 8B 5C\",\"offset\":2,\"expect\":\"75\",\"replace\":\"EB\"}]}");
-    Ok(shop.Check("PatchOne").Any(i => i.Contains("does not match")), "finds a wrong patch");
-    var packed = shop.Pack("LuaOne");
-    Ok(mods.Inspect(packed) is { Id: "LuaOne", HasScript: true, Replaces: "1.0.0" }, "packed mod can be installed again");
 
     // Mod settings
     var sdir = game.Mods + @"\SetMod"; Directory.CreateDirectory(sdir);
@@ -338,7 +312,6 @@ try
     var shipped = "{\n  // keep me\n  \"stacking\": true, // and me\n  \"cable_values\": { \"ShelfLaneWidth\": 40, \"BundleGap\": 0 },\n  \"lang\": \"auto\",\n  \"dev\": false,\n}\n";
     File.WriteAllText(conf, shipped);
     Ok(mods.Get("SetMod").HasSettings && mods.Settings("SetMod", "en").Count == 4, "settings: shows the valid ones only, dev stays hidden");
-    Ok(shop.Check("SetMod").Count(i => i.StartsWith("mod.json, setting")) == 5, "settings: the check names the mistakes");
     Ok(Get("lang", "de").Label == "Sprache" && Get("lang", "de").Options[0].Label == "Wie im Spiel" && Get("lang", "fr").Label == "Language", "settings: texts in two languages, English as fallback");
     Ok(Get("cable_values.ShelfLaneWidth") is { NotAllowed: "40", Current: 25.0 }, "settings: names a value above the maximum");
     foreach (var bad1 in new[] { """{"cable_values.ShelfLaneWidth":25.1}""", """{"cable_values.ShelfLaneWidth":22.55}""", """{"cable_values.ShelfLaneWidth":"25"}""", """{"lang":"fr"}""", """{"stacking":1}""", """{"up":"NOKEY"}""", """{"dev":true}""" })
@@ -521,6 +494,75 @@ try
     File.Delete(pfile);
     foreach (var id in new[] { "PA", "PB", "PParts", "PCode", "PNew" }) mods.Remove(id);
 
+    // Changes applied in one go (1.0.0)
+    void Mk(string id, string more = "")
+    {
+        Directory.CreateDirectory(game.Mods + $@"\{id}");
+        File.WriteAllText(game.Mods + $@"\{id}\mod.json", $"{{\"id\":\"{id}\",\"version\":\"1.0.0\"{more}}}");
+        File.WriteAllText(game.Mods + $@"\{id}\main.lua", "");
+    }
+    Mk("QA"); Mk("QB", ",\"requires\":{\"QA\":\"1.0.0\",\"bad id\":\"\"},\"multiplayer\":\"any\""); Mk("QC", ",\"settings\":[{\"key\":\"speed\",\"type\":\"number\",\"default\":1,\"min\":1,\"max\":5}]");
+    Directory.CreateDirectory(game.Mods + @"\QB\parts"); File.WriteAllText(game.Mods + @"\QB\parts\a.json", "{}");
+    File.WriteAllText(game.Mods + @"\QC\config.json", "{\"speed\":3}");
+    var lo = game.Mods + @"\load_order.txt";
+    File.WriteAllText(lo, "# mine\r\n" + File.ReadAllText(lo));
+    Ok(mods.Get("QB") is { Multiplayer: "any", Requires.Count: 1 } && mods.Get("QB").Requires["QA"] == "1.0.0" && mods.Get("QA").Multiplayer == "host_only", "mod.json: requires and multiplayer are read");
+    var ids = mods.List().Where(m => ModFolder.IsId(m.Id)).Select(m => m.Id).Distinct().ToList();
+    var wantOrder = ids.Where(i => i is not ("QA" or "QB" or "QC")).Prepend("QA").Prepend("QB").Prepend("QC").ToList();
+    var loBefore = File.ReadAllText(lo);
+    Ok(Throws(() => mods.Apply(new Dictionary<string, bool>(), wantOrder.Skip(1).ToList())).Contains("changed") && File.ReadAllText(lo) == loBefore, "apply: refuses an order that misses a mod");
+    Mk("QP"); Directory.CreateDirectory(game.Mods + @"\QP\patches"); File.WriteAllText(game.Mods + @"\QP\patches\a.json", "{}");
+    mods.SetOn("QP", false);
+    Ok(Throws(() => mods.Apply(new Dictionary<string, bool> { ["QA"] = false, ["QP"] = true }, null)).Contains("permission") && mods.Get("QA").On, "apply: checks permissions before writing anything");
+    mods.Remove("QP");
+    ids = mods.List().Where(m => ModFolder.IsId(m.Id)).Select(m => m.Id).Distinct().ToList();
+    wantOrder = ids.Where(i => i is not ("QA" or "QB" or "QC")).Prepend("QA").Prepend("QB").Prepend("QC").ToList();
+    Ok(mods.GoesOffFromSaves(new Dictionary<string, bool> { ["QB"] = false, ["QA"] = false }).Select(m => m.Id).SequenceEqual(["QB"]), "apply: knows which mods take something out of the saves");
+    mods.Apply(new Dictionary<string, bool> { ["QA"] = false }, wantOrder);
+    Ok(mods.List().Where(m => ModFolder.IsId(m.Id)).Select(m => m.Id).Distinct().SequenceEqual(wantOrder) && !mods.Get("QA").On && File.ReadAllText(lo).StartsWith("# mine\r\n"), "apply: order and on/off in one step, comments stay");
+    mods.Apply(new Dictionary<string, bool> { ["QA"] = true }, null);
+
+    // Profile codes
+    var pcode = profiles.Code("");
+    Ok(pcode.StartsWith("MRL1-") && !pcode.Contains(root, StringComparison.OrdinalIgnoreCase) && pcode.Length < 2000, "profile code: short and without paths: " + pcode.Length);
+    File.WriteAllText(game.Mods + @"\QC\config.json", "{\"speed\":5}");
+    mods.Apply(new Dictionary<string, bool> { ["QA"] = false }, null);
+    var qa = mods.Remove("QA");
+    var imported = profiles.Import(" " + pcode[..20] + "\r\n" + pcode[20..]);
+    Ok(imported is { Name: "Default 2" } && imported.Missing!.Select(m => m.Id).SequenceEqual(["QA"]) && imported.Missing![0] is { On: true, Version: "1.0.0" }, "profile code: makes a profile and names missing mods");
+    Ok(File.ReadAllText(game.Mods + @"\QC\config.json").Contains("3") && mods.List().Where(m => ModFolder.IsId(m.Id)).Select(m => m.Id).Distinct().SequenceEqual(wantOrder.Where(i => i != "QA")), "profile code: settings and order come along");
+    Ok(profiles.List(mods.List())!.Value.All.Count == 2, "profile code: the old mods are kept as a profile");
+    Ok(Throws(() => profiles.Import("hello")).Contains("MRL1-") && Throws(() => profiles.Import("MRL1-abc")).Contains("not complete") && profiles.List(mods.List())!.Value.All.Count == 2, "profile code: refuses text that is not a code");
+    Ok(profiles.Code("1").StartsWith("MRL1-"), "profile code: also for a profile that is not active");
+    File.Delete(pfile);
+    Util.CopyDir(qa, game.Mods + @"\QA"); Directory.Delete(qa, true);
+    foreach (var id in new[] { "QA", "QB", "QC" }) mods.Remove(id);
+
+    // Daily backup and options
+    var daily = new Backups(At("daily"));
+    Ok(daily.Daily() == null, "daily backup: not when there is one from today");
+    var other = new Env { DataDir = root + @"\opt", DocumentsDir = root + @"\docs2", SavesDir = env.SavesDir };
+    Ok(new Backups(other).Daily() is { Reason: "Daily backup" } && new Backups(other).Daily() == null, "daily backup: once a day");
+    Ok(Options.Load(other) is { DailyBackup: true, CloseOnPlay: false }, "options: defaults");
+    new Options(false, true).Save(other);
+    Ok(Options.Load(other) is { DailyBackup: false, CloseOnPlay: true }, "options: are remembered");
+    File.WriteAllText(root + @"\opt\options.json", "{oops");
+    Ok(Options.Load(other) == new Options(), "options: a broken file means defaults");
+
+    // Release data: downloads, date and game build
+    var relJson = """
+        [{"tag_name":"X-v1.1.0","published_at":"2026-12-14T10:00:00Z","body":"New stuff.\n\n**Game build:** 27393617, 27400000\n\n## New\n- faster\n- Game build: 27393617","assets":[{"name":"X-v1.1.0.zip","size":1,"download_count":7,"digest":"sha256:%H","browser_download_url":"https://github.com/MajinBarx/DCT-Mods/releases/download/x"},{"name":"X-v1.1.0-src.zip","size":1,"download_count":100,"digest":"sha256:%H","browser_download_url":"https://github.com/MajinBarx/DCT-Mods/releases/download/y"}]},
+         {"tag_name":"X-v1.0.0","published_at":"2026-12-01T10:00:00Z","body":"Old.","assets":[{"name":"X-v1.0.0.zip","size":1,"download_count":5,"digest":"sha256:%H","browser_download_url":"https://github.com/MajinBarx/DCT-Mods/releases/download/z"}]},
+         {"tag_name":"Y-v1.0.0","body":"Tested with game build 1234","assets":[{"name":"Y-v1.0.0.zip","size":1,"download_count":3,"digest":"sha256:%H","browser_download_url":"https://github.com/MajinBarx/DCT-Mods/releases/download/w"}]}]
+        """.Replace("%H", new string('a', 64));
+    var parsed = Releases.Parse(relJson, Source.Own).ToDictionary(r => r.Id);
+    Ok(parsed["X"] is { Version: "1.1.0", Downloads: 12, Summary: "New stuff." } && parsed["X"].Builds.SequenceEqual(["27393617", "27400000"]) && parsed["X"].Published == new DateTime(2026, 12, 14, 10, 0, 0, DateTimeKind.Utc), "releases: downloads of all versions, date and game builds");
+    Ok(parsed["X"].News![0].Lines.SequenceEqual(["- faster"]) && parsed["Y"] is { Downloads: 3, Summary: "" } && parsed["Y"].Builds.SequenceEqual(["1234"]), "releases: the build line is not part of the text");
+    Ok(game.Build == "", "game build: empty without Steam's file");
+    File.WriteAllText(lib + @"\steamapps\appmanifest_5458740.acf", "\"AppState\"\n{\n\t\"appid\"\t\t\"5458740\"\n\t\"buildid\"\t\t\"27393617\"\n}\n");
+    Ok(game.Build == "27393617", "game build: read from Steam's appmanifest");
+    File.Delete(lib + @"\steamapps\appmanifest_5458740.acf");
+
     // Language
     var src = Path.Combine(Path.GetDirectoryName(Here())!, "..", "src");
     var used = new HashSet<string>();
@@ -541,7 +583,7 @@ try
         Ok(Lang.Texts.All(t => Slots(t.Key) == Slots(t.Value) && t.Value.Trim() != ""), $"language {code}: every value has its place");
     }
     Lang.Save(env, "de");
-    Ok(Throws(() => mods.Get("Nope")) == "Dieser Mod ist nicht mehr installiert." && Throws(() => shop.Create("Lua one", "lua")).StartsWith("Einen Mod namens LuaOne"), "language: errors are translated");
+    Ok(Throws(() => mods.Get("Nope")) == "Dieser Mod ist nicht mehr installiert.", "language: errors are translated");
     Ok(Backups.ReasonText("Before allowing Cool") == "Bevor Cool erlaubt wurde" && Backups.ReasonText("Before turning off Cool") == "Bevor Cool ausgeschaltet wurde" && Backups.ReasonText("Before removing Cool") == "Bevor Cool entfernt wurde" && Backups.ReasonText("My own words") == "My own words" && File.ReadAllText(Path.Combine(env.BackupsDir, first.Id, "reason.txt")).StartsWith("Before"), "language: backup reasons are stored in English");
     Lang.Use("en"); Lang.Load(env);
     Ok(Lang.Shown == "de" && Lang.Chosen == "de" && Lang.ForMods == "de", "language: the choice is remembered");
@@ -558,14 +600,14 @@ try
     void Two(string more) => File.WriteAllText(game.Mods + @"\TwoLang\mod.json", $$"""{ "author": "x", "description": "Hello"{{more}} }""");
     string Shows(string lang) { Lang.Use(lang); return mods.Get("TwoLang").Description; }
     Two(""", "descriptions": { "de": "Hallo" }""");
-    Ok(Shows("de") == "Hallo" && Shows("en") == "Hello" && !shop.Check("TwoLang").Any(i => i.Contains("descriptions")), "descriptions: mod.json in two languages");
+    Ok(Shows("de") == "Hallo" && Shows("en") == "Hello", "descriptions: mod.json in two languages");
     foreach (var wrong in new[] { "", """, "descriptions": "Hallo" """, """, "descriptions": { "de": 5 }""", """, "descriptions": { "de": " " }""" })
     {
         Two(wrong);
         Ok(Shows("de") == "Hello", "descriptions: falls back to English" + wrong);
     }
     Two(""", "descriptions": "Hallo" """); Lang.Use("en");
-    Ok(mods.Get("TwoLang") is { Blocked: false } && shop.Check("TwoLang").Any(i => i.Contains("descriptions")), "descriptions: the check names a mistake");
+    Ok(mods.Get("TwoLang") is { Blocked: false }, "descriptions: a wrong field does not block the mod");
     Directory.Delete(game.Mods + @"\TwoLang", true);
     Lang.Save(env, "xx");
     Ok(Lang.Chosen == "auto" && Lang.Shown == (Lang.All.ContainsKey(Lang.Windows) ? Lang.Windows : "en") && Lang.ForMods == Lang.Windows, "language: anything unknown follows Windows");

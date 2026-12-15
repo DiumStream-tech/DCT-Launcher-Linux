@@ -4,13 +4,14 @@ A Windows app that gets DataCenter Tycoon ready for mods and manages them. Unoff
 
 - Finds the game through Steam and installs UE4SS 4.0.0 and the [DCT ModKit](https://github.com/MajinBarx/DCTModKit)
 - Installs and updates mods from [DCT-Mods](https://github.com/MajinBarx/DCT-Mods) and from approved community projects, or from a ZIP you drop into the window
-- Turns mods on and off, changes their order and removes them
-- Keeps several profiles of mods with their own settings, for example "Solo" and "Co-op"
+- Turns mods on and off, changes their order and removes them. Changes wait until you apply them
+- Installs the mods a mod needs along with it
+- Keeps several profiles of mods with their own settings, for example "Solo" and "Co-op", and shares them as a code
 - Shows errors after a game and copies a report for the mod's author
 - Goes back to the version of a mod you had before an update
 - Removes all mods and tools in one step, and brings them back if you want
-- Backs up and restores your saves
-- Helps you make mods: templates, value search, checks, log and ZIP packing
+- Backs up and restores your saves, also once a day when you play
+- Shows the log of the DCT ModKit and your mods
 
 ## Download
 
@@ -58,7 +59,7 @@ Modders describe them in `mod.json`: see [Settings for players](https://github.c
 |---|---|
 | `AITycoon\Binaries\Win64` | UE4SS (`dwmapi.dll`, `ue4ss\`) and the DCT ModKit |
 | `DCTMods` | Mods, `load_order.txt`, `code_patches.txt`, `profiles.json` |
-| `Documents\DCT Launcher` | Backups, removed and replaced mods, copies from **Remove everything**, packed ZIPs |
+| `Documents\DCT Launcher` | Backups, removed and replaced mods, copies from **Remove everything** |
 | `%LOCALAPPDATA%\DCT Launcher` | Downloads and settings |
 
 - Original game files are never changed. Saves are only written when you restore a backup.
@@ -80,7 +81,7 @@ The tests use a made-up game folder in your temp directory and real downloads.
 To try the app without touching the real game: `DCT-Launcher.exe --game <folder> --data <folder>`.
 Add `--sources <file>` to use a local `sources.json` instead of the published one.
 
-The font Saira is licensed under the [SIL Open Font License](src/App/ui/OFL.txt).
+The fonts Sofia Sans and Sofia Sans Condensed are licensed under the [SIL Open Font License](src/App/ui/OFL.txt).
 
 ## License
 

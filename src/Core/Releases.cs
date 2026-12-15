@@ -7,7 +7,15 @@ namespace DctLauncher;
 
 public sealed record Release(string Id, string Version, string Title, string Summary, bool Experimental,
     string Url, string Sha256, long Size, string Page, string Repo = "", string Author = "", bool Community = false,
-    IReadOnlyList<News>? News = null);
+    IReadOnlyList<News>? News = null)
+{
+    /// <summary>Downloads of all versions together: download_count of every asset Id-v*.zip in the release list.</summary>
+    public long Downloads { get; init; }
+    /// <summary>When the offered version was published (UTC), for sorting by newest.</summary>
+    public DateTime Published { get; init; }
+    /// <summary>Game builds the author tested the offered version with, from a line like "Game build: 27393617".</summary>
+    public IReadOnlyList<string> Builds { get; init; } = [];
+}
 
 /// <summary>What a release text says about its changes. Lines that start with "- " are a list.</summary>
 public sealed record News(string Version, List<string> Lines);
@@ -209,6 +217,7 @@ public sealed partial class Releases
     {
         var best = new Dictionary<string, Release>(StringComparer.OrdinalIgnoreCase);
         var news = new Dictionary<string, List<News>>(StringComparer.OrdinalIgnoreCase);
+        var downloads = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         using var doc = JsonDocument.Parse(json);
         foreach (var r in doc.RootElement.EnumerateArray())
         {
@@ -217,6 +226,11 @@ public sealed partial class Releases
             if (!m.Success || id == "" || (r.TryGetProperty("draft", out var d) && d.ValueKind == JsonValueKind.True)) continue;
             if (source.Mods != null && !source.Mods.Contains(id, StringComparer.OrdinalIgnoreCase)) continue;
             var version = m.Groups["v"].Value;
+            // Every version counts, also those whose asset is not offered any more.
+            foreach (var a in r.GetProperty("assets").EnumerateArray())
+                if (Regex.IsMatch(a.Str("name") ?? "", $@"^{Regex.Escape(id)}-v\d+(\.\d+)*\.zip\z", RegexOptions.IgnoreCase)
+                    && a.TryGetProperty("download_count", out var c) && c.TryGetInt64(out var n) && n > 0)
+                    downloads[id] = downloads.GetValueOrDefault(id) + n;
             foreach (var a in r.GetProperty("assets").EnumerateArray())
             {
                 var digest = a.Str("digest") ?? "";
@@ -231,12 +245,24 @@ public sealed partial class Releases
                 var title = Regex.Replace(r.Str("name") ?? id, @"\s*[-–]?\s*v?\d+\.\d+(\.\d+)?.*$", "").Trim();
                 best[id] = new Release(id, version, Short(title == "" ? id : title, 60), Short(Summary(r.Str("body") ?? ""), 240),
                     pre, url, digest[7..].ToLowerInvariant(), a.GetProperty("size").GetInt64(), r.Str("html_url") ?? "",
-                    source.Repo, source.Author, source.Community);
+                    source.Repo, source.Author, source.Community)
+                {
+                    Published = r.TryGetProperty("published_at", out var at) && at.ValueKind == JsonValueKind.String && at.TryGetDateTime(out var t) ? t.ToUniversalTime() : default,
+                    Builds = Builds(r.Str("body") ?? ""),
+                };
             }
         }
-        return [.. best.Values.Select(r => r with { News = [.. news[r.Id].Where(n => Util.CompareVersions(n.Version, r.Version) <= 0)
+        return [.. best.Values.Select(r => r with { Downloads = downloads.GetValueOrDefault(r.Id), News = [.. news[r.Id].Where(n => Util.CompareVersions(n.Version, r.Version) <= 0)
             .OrderByDescending(n => n.Version, Comparer<string>.Create(Util.CompareVersions))] })];
     }
+
+    // "Game build: 27393617", also "Game builds: 1, 2" or "Tested with game build 27393617". Markdown around it is allowed.
+    [GeneratedRegex(@"^[-*>_\s]*(tested with\s+)?game\s+builds?[*_]*\s*:?[*_]*\s*(?<b>\d{4,12}(\s*(,|/|and|&)\s*\d{4,12})*)[*_.\s]*$", RegexOptions.IgnoreCase)] private static partial Regex BuildLine();
+
+    /// <summary>The game builds a release text names in a line of its own. Empty if it names none.</summary>
+    public static List<string> Builds(string body) =>
+        [.. body.ReplaceLineEndings("\n").Split('\n').Select(l => BuildLine().Match(l.Trim())).Where(m => m.Success)
+            .SelectMany(m => Regex.Matches(m.Groups["b"].Value, @"\d+").Select(x => x.Value)).Distinct().Take(20)];
 
     [GeneratedRegex(@"^(new\b|what'?s new|neu\b|was ist neu|updates?\b|changes?\b|changelog|fixe[sd]\b|added\b|improved\b)([^.!?]|\.\d){0,30}$", RegexOptions.IgnoreCase)] private static partial Regex ChangesTitle();
 
@@ -249,6 +275,7 @@ public sealed partial class Releases
         {
             var line = raw.Trim();
             if (line == "") { open = false; continue; }
+            if (BuildLine().IsMatch(line)) continue;
             // "## Title", "**Title**" or a short line such as "Update;" of its own.
             var title = Regex.Match(line, @"^(#+\s+(?<t>.+?)|\*\*(?<t>[^*]+)\*\*.*|(?<t>[^-*>|].{0,40}))$").Groups["t"].Value.Trim(' ', '*', '#', ':', ';');
             if (ChangesTitle().IsMatch(title)) { inside = true; open = false; continue; }
@@ -278,6 +305,7 @@ public sealed partial class Releases
         var first = "";
         foreach (var line in body.Split('\n').Select(l => l.Trim()))
         {
+            if (BuildLine().IsMatch(line)) continue;
             // Also "**DE:** ..." and "- DE: ...".
             var m = Regex.Match(line, @"^[-*>_\s]*(?<code>[A-Z]{2})[*_]*:[*_]*\s+(?<text>\S.*)$");
             var code = m.Groups["code"].Value.ToLowerInvariant();

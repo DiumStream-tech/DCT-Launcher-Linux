@@ -20,8 +20,8 @@ sealed class MainForm : Form
     {
         _env = env;
         _bridge = new Bridge(env, gamePath, sourcesFile, args, this, Send);
-        Text = "DCT Launcher";
-        BackColor = Color.FromArgb(0x13, 0x12, 0x17);
+        Text = "ModRack Launcher";
+        BackColor = Color.FromArgb(0x1b, 0x22, 0x28);
         Icon = new Icon(typeof(MainForm).Assembly.GetManifestResourceStream("app.ico")!);
         AutoScaleMode = AutoScaleMode.Dpi;
         ClientSize = new Size(1280, 860);
@@ -33,7 +33,7 @@ sealed class MainForm : Form
             try { await Start(); }
             catch (Exception e)
             {
-                MessageBox.Show(this, T("The window could not be opened.") + "\n\n" + e.Message, "DCT Launcher", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(this, T("The window could not be opened.") + "\n\n" + e.Message, "ModRack Launcher", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 Close();
             }
         };
@@ -45,7 +45,7 @@ sealed class MainForm : Form
         };
     }
 
-    static WebView2 NewWeb() => new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(0x13, 0x12, 0x17) };
+    static WebView2 NewWeb() => new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(0x1b, 0x22, 0x28) };
 
     /// <summary>
     /// After a quick close and reopen, the old browser process may still hold its folder for a moment.

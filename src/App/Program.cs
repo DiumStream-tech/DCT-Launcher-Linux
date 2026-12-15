@@ -26,14 +26,14 @@ static class Program
         Application.SetColorMode(SystemColorMode.Dark);
         if (!first)
         {
-            MessageBox.Show(T("DCT Launcher is already open."), "DCT Launcher", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(T("ModRack Launcher is already open."), "ModRack Launcher", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         try { CoreWebView2Environment.GetAvailableBrowserVersionString(); }
         catch (WebView2RuntimeNotFoundException)
         {
-            if (MessageBox.Show(T("DCT Launcher needs the Microsoft Edge WebView2 Runtime, which is missing on this PC.") + "\n\n" + T("Open Microsoft's download page?"),
-                    "DCT Launcher", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+            if (MessageBox.Show(T("ModRack Launcher needs the Microsoft Edge WebView2 Runtime, which is missing on this PC.") + "\n\n" + T("Open Microsoft's download page?"),
+                    "ModRack Launcher", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
                 Process.Start(new ProcessStartInfo("https://developer.microsoft.com/microsoft-edge/webview2/") { UseShellExecute = true });
             return;
         }

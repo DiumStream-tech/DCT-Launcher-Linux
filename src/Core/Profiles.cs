@@ -1,3 +1,5 @@
+using System.IO.Compression;
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 
@@ -16,7 +18,11 @@ public sealed record Profile(string Id, string Name, string Order, Dictionary<st
 public sealed record ProfileInfo(string Id, string Name, int On, List<string> LosesParts);
 
 /// <param name="Ask">Mods that stay off because their code patches need permission again.</param>
-public sealed record ProfileChange(string Name, bool Saved, List<string> Ask);
+/// <param name="Missing">Mods of a shared profile that are not installed, with the version the other player had.</param>
+public sealed record ProfileChange(string Name, bool Saved, List<string> Ask, List<SharedMod>? Missing = null);
+
+/// <summary>One mod in a profile code.</summary>
+public sealed record SharedMod(string Id, bool On, string Version = "", Dictionary<string, JsonElement>? Settings = null);
 
 /// <summary>
 /// Several sets of mods to switch between: what is on, the load order and the settings. The mods themselves are
@@ -189,6 +195,90 @@ public sealed class Profiles(Env env, Game game, ModFolder mods, Backups backups
         name = Name(name, d!.Profiles.Where(x => x.Id != id));
         Write(d with { Profiles = [.. d.Profiles.Select(x => x == p ? x with { Name = name } : x)] });
         return name;
+    }
+
+    // Sharing ----------------------------------------------------------------------
+
+    const string CodeStart = "MRL1-";
+    const int MaxCode = 60000, MaxShared = 500;
+    sealed record Shared(string Name, List<SharedMod> Mods);
+
+    /// <summary>
+    /// A text that holds which mods are on, their order and their settings. No paths, no names of the player.
+    /// Profile "" or the active one: what is in the game now.
+    /// </summary>
+    public string Code(string profile)
+    {
+        var installed = mods.List();
+        var d = Read();
+        var p = profile == "" || d == null || d.Active == profile ? null : Find(d, profile);
+        var name = p?.Name ?? d?.Profiles.FirstOrDefault(x => x.Id == d.Active)?.Name ?? T("Default");
+        LoadOrder? order = p == null ? null : Wanted(p, installed).Order;
+        var list = Usable(installed)
+            .OrderBy(m => order == null ? 0 : order.IndexOf(m.Id) is var i && i < 0 ? int.MaxValue : i).ToList();
+        var shared = list.Select(m =>
+        {
+            var config = p == null ? ReadOrNull(ConfigOf(m)) : p.Mods.TryGetValue(m.Id, out var was) ? was.Config : null;
+            var settings = m.HasSettings ? mods.SettingsFrom(m.Id, config, "en").Where(x => x.NotAllowed == "" && !x.Current.Equals(x.Default))
+                .ToDictionary(x => x.Key, x => JsonSerializer.SerializeToElement(x.Current)) : null;
+            return new SharedMod(m.Id, order?.IsOn(m.Id) ?? m.On, m.Version, settings is { Count: > 0 } ? settings : null);
+        }).ToList();
+        var json = JsonSerializer.SerializeToUtf8Bytes(new Shared(name, shared), Json);
+        using var packed = new MemoryStream();
+        using (var z = new DeflateStream(packed, CompressionLevel.SmallestSize)) z.Write(json);
+        return CodeStart + Convert.ToBase64String(packed.ToArray()).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+    }
+
+    static Shared Decode(string code)
+    {
+        var text = string.Concat(code.Where(c => !char.IsWhiteSpace(c)));
+        if (!text.StartsWith(CodeStart, StringComparison.OrdinalIgnoreCase) || text.Length > MaxCode)
+            throw new UserError(T("This is not a profile code. It starts with MRL1-."));
+        try
+        {
+            var b64 = text[CodeStart.Length..].Replace('-', '+').Replace('_', '/');
+            var bytes = Convert.FromBase64String(b64 + new string('=', (4 - b64.Length % 4) % 4));
+            using var z = new DeflateStream(new MemoryStream(bytes), CompressionMode.Decompress);
+            using var json = new MemoryStream();
+            var buf = new byte[8192];
+            for (int n; (n = z.Read(buf)) > 0;)
+                if ((json.Length + n) > 4 * 1024 * 1024) throw new InvalidDataException(); else json.Write(buf, 0, n);
+            var s = JsonSerializer.Deserialize<Shared>(json.ToArray(), Json);
+            if (s is not { Mods: { } list } || list.Count > MaxShared || list.Any(m => m?.Id is not { } id || !ModFolder.IsId(id))) throw new InvalidDataException();
+            return s with { Name = new string((s.Name ?? "").Where(c => !char.IsControl(c)).ToArray()).Trim(), Mods = [.. list.DistinctBy(m => m.Id)] };
+        }
+        catch (Exception e) when (e is FormatException or InvalidDataException or JsonException or IOException)
+        {
+            throw new UserError(T("This profile code is not complete or was changed. Copy it again."));
+        }
+    }
+
+    /// <summary>Makes a new profile from a code and switches to it. Mods that are missing are listed, the player can install them then.</summary>
+    public ProfileChange Import(string code)
+    {
+        var shared = Decode(code);
+        env.RequireGameClosed();
+        var installed = mods.List();
+        var d = Read() is { } old ? Leave(old, installed) : new Data("1", [Now("1", T("Default"), installed)]);
+        var start = shared.Name == "" ? T("Shared profile") : shared.Name.Length > MaxName ? shared.Name[..MaxName].Trim() : shared.Name;
+        var name = start;
+        for (var n = 2; d.Profiles.Any(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase)); n++)
+            name = (start.Length > MaxName - 4 ? start[..(MaxName - 4)].Trim() : start) + " " + n;
+        var id = (d.Profiles.Max(p => int.TryParse(p.Id, out var x) ? x : 0) + 1).ToString();
+        var usable = Usable(installed).ToDictionary(m => m.Id);
+        var order = new LoadOrder(game.Mods, "");
+        foreach (var m in shared.Mods.Where(m => usable.ContainsKey(m.Id))) order.Set(m.Id, m.On);
+        foreach (var m in usable.Keys.Where(k => order.IndexOf(k) < 0)) order.Set(m, false);
+        var profileMods = usable.Values.ToDictionary(m => m.Id, m =>
+        {
+            var config = ReadOrNull(ConfigOf(m));
+            if (m.HasSettings && shared.Mods.FirstOrDefault(x => x.Id == m.Id) is { } s)
+                config = mods.ConfigWith(m.Id, config, s.Settings ?? []);
+            return new ProfileMod(false, config);
+        });
+        var added = new Profile(id, name, order.Text, profileMods);
+        var missing = shared.Mods.Where(m => !usable.ContainsKey(m.Id)).Select(m => m with { Settings = null }).ToList();
+        return Use(d with { Profiles = [.. d.Profiles, added] }, added, installed) with { Missing = missing };
     }
 
     public void Delete(string id)

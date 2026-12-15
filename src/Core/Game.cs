@@ -17,6 +17,21 @@ public sealed record Game(string Root)
     public string Mods => Path.Combine(Root, "DCTMods");
     public string Log => Path.Combine(Ue4ss, "UE4SS.log");
 
+    /// <summary>The Steam build of the game, from appmanifest_5458740.acf next to "common". "" if Steam has no such file.</summary>
+    public string Build
+    {
+        get
+        {
+            try
+            {
+                var manifest = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(Path.GetFullPath(Root).TrimEnd('\\'))!) ?? "", $"appmanifest_{SteamAppId}.acf");
+                var m = File.Exists(manifest) ? Regex.Match(File.ReadAllText(manifest), "\"buildid\"\\s+\"(\\d+)\"") : null;
+                return m is { Success: true } ? m.Groups[1].Value : "";
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { return ""; }
+        }
+    }
+
     public static bool IsGame(string? root) => !string.IsNullOrWhiteSpace(root)
         && File.Exists(Path.Combine(root, "AITycoon", "Binaries", "Win64", "AITycoon-Win64-Shipping.exe"));
 

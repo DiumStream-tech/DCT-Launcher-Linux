@@ -11,6 +11,11 @@ public sealed record Mod(string Id, string Folder, string Name, string Descripti
     bool On, bool ChangesCode, bool Approved, bool HasScript, string Problem, bool Blocked, bool HasSettings = false, bool Partial = false, bool HasParts = false, bool OnlyPatches = false,
     bool HasBuildables = false)
 {
+    /// <summary>Mods it needs, with their minimum version ("" for any), from "requires" in its mod.json.</summary>
+    public IReadOnlyDictionary<string, string> Requires { get; init; } = new Dictionary<string, string>();
+    public string MinModKit { get; init; } = "";
+    /// <summary>"any" if its tweaks work for every player in co-op, otherwise "host_only" (the ModKit's default).</summary>
+    public string Multiplayer { get; init; } = "host_only";
     /// <summary>Saves keep what the mod adds only while it is on. Turning it off needs a warning and a backup.</summary>
     public bool InSaves => HasParts || HasBuildables;
 }
@@ -19,6 +24,7 @@ public sealed record Mod(string Id, string Folder, string Name, string Descripti
 public sealed record ModZip(string Id, string Name, string Version, string Author, bool ChangesCode, bool HasScript, string Replaces, bool HasParts = false,
     bool HasBuildables = false)
 {
+    public IReadOnlyDictionary<string, string> Requires { get; init; } = new Dictionary<string, string>();
     public bool InSaves => HasParts || HasBuildables;
 }
 
@@ -81,6 +87,16 @@ public sealed class LoadOrder
         (_lines[i], _lines[j]) = (_lines[j], _lines[i]);
     }
 
+    /// <summary>Puts the mods in this order. Lines of other mods and comments keep their places.</summary>
+    public void Arrange(IList<string> ids)
+    {
+        // Mods that are not listed are on and load last, so listing them changes nothing.
+        foreach (var id in ids) if (IndexOf(id) < 0) _lines.Add(Entry(id, true));
+        var slots = ids.Select(IndexOf).Order().ToList();
+        for (var k = 0; k < ids.Count; k++)
+            if (IndexOf(ids[k]) is var now && now != slots[k]) (_lines[now], _lines[slots[k]]) = (_lines[slots[k]], _lines[now]);
+    }
+
     public string Text => string.Concat(_lines.Select(x => x.Raw + _newLine));
     public void Save() => Util.WriteText(_file, Text);
 }
@@ -123,13 +139,17 @@ public sealed partial class ModFolder(Env env, Game game)
                 // Without permission only the patches stay off. A mod that has nothing else does nothing, so it counts as off.
                 var onlyPatches = patches && !script && !HasJson(dir, "tweaks") && !HasJson(dir, "parts") && !HasJson(dir, "buildables");
                 var on = order.IsOn(id) && problem == "" && (allowed || !onlyPatches);
-                var requires = m.TryGetProperty("requires", out var rq) && rq.ValueKind == JsonValueKind.Object
-                    ? rq.EnumerateObject().Select(p => p.Name).ToList() : [];
+                var needs = RequiresOf(m);
+                var requires = needs.Keys.ToList();
                 found.Add((new Mod(id, folder, m.Str("name") ?? id, Description(m), m.Str("version") ?? "0.0.0",
                     m.Str("author") ?? "", on,
                     patches, approved.Contains(id), script,
                     problem, problem != "", ModSettings.Parse(m, "en").Count > 0, on && !allowed, HasJson(dir, "parts"), onlyPatches,
-                    HasJson(dir, "buildables")), requires));
+                    HasJson(dir, "buildables"))
+                {
+                    Requires = needs, MinModKit = m.Str("min_modkit") ?? "",
+                    Multiplayer = m.Str("multiplayer") == "any" ? "any" : "host_only",
+                }, requires));
             }
             catch (Exception e) when (e is JsonException or IOException or InvalidOperationException)
             {
@@ -142,6 +162,12 @@ public sealed partial class ModFolder(Env env, Game game)
             .OrderBy(m => order.IndexOf(m.Id) is var i && i < 0 ? int.MaxValue : i)
             .ThenBy(m => m.Id.ToLowerInvariant(), StringComparer.Ordinal)];
     }
+
+    /// <summary>"requires": { "OtherMod": "1.2.0" }, where "" means any version. Ids that are not valid are left out.</summary>
+    public static Dictionary<string, string> RequiresOf(JsonElement m) =>
+        m.TryGetProperty("requires", out var rq) && rq.ValueKind == JsonValueKind.Object
+            ? rq.EnumerateObject().Where(p => IdPattern().IsMatch(p.Name)).DistinctBy(p => p.Name)
+                .ToDictionary(p => p.Name, p => p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString()!.Trim() : "") : [];
 
     /// <summary>"descriptions": { "de": "..." } may hold the description in more languages.</summary>
     static string Description(JsonElement m) =>
@@ -173,6 +199,34 @@ public sealed partial class ModFolder(Env env, Game game)
         order.Save();
     }
 
+    /// <summary>
+    /// The changes the player collected and applied in one go: mods on or off, and the load order (all usable ids).
+    /// Everything is checked before load_order.txt is written once. Saves must be backed up before, see GoesOffFromSaves.
+    /// </summary>
+    public void Apply(IReadOnlyDictionary<string, bool> on, IReadOnlyList<string>? order)
+    {
+        env.RequireGameClosed();
+        var list = List();
+        foreach (var (id, want) in on)
+        {
+            var m = list.FirstOrDefault(x => x.Id == id) ?? throw new UserError(T("This mod is no longer installed."));
+            if (!want || m.On) continue;
+            if (m.Blocked) throw new UserError(F($"{m.Name} can't be turned on. {m.Problem}"));
+            if (m.ChangesCode && !m.Approved) throw new UserError(F($"{m.Name} needs your permission first."));
+        }
+        var ids = list.Where(m => IsId(m.Id)).Select(m => m.Id).Distinct().ToList();
+        if (order != null && (order.Count != ids.Count || order.Distinct().Count() != ids.Count || !order.All(ids.Contains)))
+            throw new UserError(T("The mods changed in the meantime. Nothing was changed, look at your changes again."));
+        var file = new LoadOrder(game.Mods);
+        foreach (var (id, want) in on) if (list.First(x => x.Id == id).On != want) file.Set(id, want);
+        if (order != null && !order.SequenceEqual(ids)) file.Arrange([.. order]);
+        file.Save();
+    }
+
+    /// <summary>Mods with parts or buildables that are on now and would go off.</summary>
+    public List<Mod> GoesOffFromSaves(IReadOnlyDictionary<string, bool> on) =>
+        [.. List().Where(m => m.On && m.InSaves && on.TryGetValue(m.Id, out var want) && !want)];
+
     public void Approve(string id)
     {
         env.RequireGameClosed();
@@ -190,6 +244,41 @@ public sealed partial class ModFolder(Env env, Game game)
     {
         using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(DirOf(m), "mod.json")), Util.Lax);
         return ModSettings.Parse(doc.RootElement, lang);
+    }
+
+    /// <summary>The settings of a mod as a config.json text would set them. Null means the default values.</summary>
+    public List<Setting> SettingsFrom(string id, string? configText, string lang)
+    {
+        var m = Get(id);
+        if (configText == null) return Described(m, lang);
+        var tmp = Path.Combine(env.DataDir, "config-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            Util.WriteText(tmp, configText);
+            return ModSettings.WithCurrent(Described(m, lang), tmp);
+        }
+        catch (UserError) { return Described(m, lang); } // a broken config.json counts as default values
+        finally { File.Delete(tmp); }
+    }
+
+    /// <summary>The text config.json would have after setting these values, starting from configText. Values the mod does not allow are left out.</summary>
+    public string? ConfigWith(string id, string? configText, IReadOnlyDictionary<string, JsonElement> values)
+    {
+        var m = Get(id);
+        var described = Described(m, "en");
+        var wanted = new Dictionary<string, object>();
+        foreach (var s in described)
+            wanted[s.Key] = values.TryGetValue(s.Key, out var v) && s.Accept(v) is { } ok ? ok : s.Default;
+        var tmp = Path.Combine(env.DataDir, "config-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            if (configText != null) Util.WriteText(tmp, configText);
+            using var doc = JsonDocument.Parse(JsonSerializer.Serialize(wanted));
+            try { ModSettings.Save(described, doc.RootElement, tmp); }
+            catch (UserError) { File.Delete(tmp); ModSettings.Save(described, doc.RootElement, tmp); } // broken config.json: start new
+            return File.Exists(tmp) ? File.ReadAllText(tmp) : configText;
+        }
+        finally { File.Delete(tmp); }
     }
 
     public List<Setting> Settings(string id, string lang) => Get(id) is var m ? ModSettings.WithCurrent(Described(m, lang), ConfigFile(m)) : [];
@@ -256,7 +345,7 @@ public sealed partial class ModFolder(Env env, Game game)
             return new ModZip(id, m.Str("name") ?? id, m.Str("version") ?? "0.0.0", m.Str("author") ?? "",
                 files.Any(f => f.StartsWith("patches/", StringComparison.OrdinalIgnoreCase)),
                 files.Any(f => f.EndsWith(".lua", StringComparison.OrdinalIgnoreCase)), old == null ? "" : old.Version == "" ? T("unknown") : old.Version,
-                Json(files, "parts"), Json(files, "buildables"));
+                Json(files, "parts"), Json(files, "buildables")) { Requires = RequiresOf(m) };
         }
         catch (Exception e) when (e is InvalidDataException or JsonException or IOException)
         {

@@ -5,8 +5,8 @@
     <UseWindowsForms>true</UseWindowsForms>
     <RootNamespace>DctLauncher</RootNamespace>
     <AssemblyName>DCT-Launcher</AssemblyName>
-    <Version>0.10.1</Version>
-    <Product>DCT Launcher</Product>
+    <Version>1.0.0</Version>
+    <Product>ModRack Launcher</Product>
     <Company>MajinBarx</Company>
     <Copyright>MajinBarx</Copyright>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
