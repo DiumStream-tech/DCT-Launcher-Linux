@@ -1,6 +1,6 @@
 # Third-party notices
 
-DCT-Launcher.exe contains the following components.
+ModRack-Launcher.exe contains the following components.
 
 ## .NET runtime and Windows Forms
 

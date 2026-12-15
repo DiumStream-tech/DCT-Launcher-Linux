@@ -1,6 +1,6 @@
 # ModRack Launcher
 
-A Windows app that gets DataCenter Tycoon ready for mods and manages them. Unofficial community project. Formerly called DCT Launcher: the file is still `DCT-Launcher.exe`, and its folders keep the old name.
+A Windows app that gets DataCenter Tycoon ready for mods and manages them. Unofficial community project. Up to version 0.10 it was called DCT Launcher.
 
 - Finds the game through Steam and installs UE4SS 4.0.0 and the [DCT ModKit](https://github.com/MajinBarx/DCTModKit)
 - Installs and updates mods from [DCT-Mods](https://github.com/MajinBarx/DCT-Mods) and from approved community projects, or from a ZIP you drop into the window
@@ -17,7 +17,7 @@ A Windows app that gets DataCenter Tycoon ready for mods and manages them. Unoff
 
 This is an early version. Back up your saves before you rely on it.
 
-1. Download `DCT-Launcher.exe` from the [latest release](https://github.com/MajinBarx/DCT-Launcher/releases).
+1. Download `ModRack-Launcher.exe` from the [latest release](https://github.com/MajinBarx/DCT-Launcher/releases).
 2. Start it. No installation is needed, and you can put the file anywhere.
 3. Choose **Install mod support**, then pick mods under **Get mods**.
 
@@ -59,8 +59,8 @@ Modders describe them in `mod.json`: see [Settings for players](https://github.c
 |---|---|
 | `AITycoon\Binaries\Win64` | UE4SS (`dwmapi.dll`, `ue4ss\`) and the DCT ModKit |
 | `DCTMods` | Mods, `load_order.txt`, `code_patches.txt`, `profiles.json` |
-| `Documents\DCT Launcher` | Backups, removed and replaced mods, copies from **Remove everything** |
-| `%LOCALAPPDATA%\DCT Launcher` | Downloads and settings |
+| `Documents\ModRack Launcher` | Backups, removed and replaced mods, copies from **Remove everything** |
+| `%LOCALAPPDATA%\ModRack Launcher` | Downloads and settings |
 
 - Original game files are never changed. Saves are only written when you restore a backup.
 - Nothing is changed while the game runs.
@@ -78,7 +78,7 @@ dotnet run --project tests
 ```
 
 The tests use a made-up game folder in your temp directory and real downloads.
-To try the app without touching the real game: `DCT-Launcher.exe --game <folder> --data <folder>`.
+To try the app without touching the real game: `ModRack-Launcher.exe --game <folder> --data <folder>`.
 Add `--sources <file>` to use a local `sources.json` instead of the published one.
 
 The fonts Sofia Sans and Sofia Sans Condensed are licensed under the [SIL Open Font License](src/App/ui/OFL.txt).

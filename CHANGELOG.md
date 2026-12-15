@@ -3,6 +3,7 @@
 ## 1.0.0
 
 - **New name and look:** the launcher is now the **ModRack Launcher**, with a new design where your mods sit in a rack, slot by slot. New icon and the Sofia Sans fonts
+- The file is now `ModRack-Launcher.exe`, and the folders in Documents and `%LOCALAPPDATA%` are now called `ModRack Launcher`. The update renames them for you, with everything in them. A shortcut to the old file has to be made again
 - **Changes wait until you apply them:** turning mods on or off and changing their order collects in a bar at the top. **Apply changes** does all of it at once, with one backup if needed. **Discard** forgets it
 - **Share code** turns a profile into a code with its mods, order and settings. **Add a code** makes a new profile from it and offers to install mods you don't have yet
 - Mods that list other mods under `requires` bring them along. You see which ones before anything is installed

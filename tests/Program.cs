@@ -649,13 +649,27 @@ try
     Ok(Releases.ParseLauncher($"[{Exe("v0.9.0", true)},{Exe("v0.10.0", true)}]")?.Version == "0.10.0", "launcher: offers the newest pre-release while there is nothing else");
     Ok(Releases.ParseLauncher($"[{Exe("v1.1.0", true)},{Exe("v1.0.0", false)}]")?.Version == "1.0.0", "launcher: prefers a finished version");
     Ok(Releases.ParseLauncher($"[{Exe("v2.0.0", false, "Other.exe")},{Exe("v2.0.0", false, repo: "Elsewhere")}]") == null, "launcher: ignores other files and other repos");
-    var upNet = new Dictionary<string, string> { ["api.github.com/repos/MajinBarx/DCT-Launcher/"] = $"[{Exe("v9.0.0", true)}]", ["/v9.0.0/DCT-Launcher.exe"] = "new exe" };
+    Ok(Releases.ParseLauncher($"[{Exe("v1.0.0", false, "ModRack-Launcher.exe")},{Exe("v1.0.0", false)}]") is { Version: "1.0.0" } twoNames && twoNames.Url.EndsWith("/ModRack-Launcher.exe")
+        && Releases.ParseLauncher($"[{Exe("v1.1.0", false, "ModRack-Launcher.exe")},{Exe("v1.0.0", false)}]")?.Version == "1.1.0"
+        && Releases.ParseLauncher($"[{Exe("v1.0.0", false)}]")?.Version == "1.0.0", "launcher: takes ModRack-Launcher.exe, and DCT-Launcher.exe from older releases");
+    var parent = Path.Combine(root, "folders");
+    Directory.CreateDirectory(Path.Combine(parent, "DCT Launcher", "Backups"));
+    Ok(Env.Renamed(parent) == Path.Combine(parent, "ModRack Launcher") && Directory.Exists(Path.Combine(parent, "ModRack Launcher", "Backups")) && !Directory.Exists(Path.Combine(parent, "DCT Launcher")),
+        "folders: DCT Launcher is renamed to ModRack Launcher once, with everything in it");
+    Directory.CreateDirectory(Path.Combine(parent, "DCT Launcher"));
+    Ok(Env.Renamed(parent) == Path.Combine(parent, "ModRack Launcher") && Directory.Exists(Path.Combine(parent, "DCT Launcher")), "folders: an existing ModRack Launcher folder wins, nothing is merged");
+    var lockedParent = Path.Combine(root, "folders2");
+    Directory.CreateDirectory(Path.Combine(lockedParent, "DCT Launcher"));
+    string usedFolder;
+    using (File.Open(Path.Combine(lockedParent, "DCT Launcher", "open.txt"), FileMode.Create, FileAccess.ReadWrite, FileShare.None)) usedFolder = Env.Renamed(lockedParent);
+    Ok(usedFolder == Path.Combine(lockedParent, "DCT Launcher"), "folders: if renaming fails, the old folder is used");
+    var upNet = new Dictionary<string, string> { ["api.github.com/repos/MajinBarx/DCT-Launcher/"] = $"[{Exe("v9.0.0", true, "ModRack-Launcher.exe")}]", ["/v9.0.0/ModRack-Launcher.exe"] = "new exe" };
     var upd = new Releases(At("data8"), new FakeNet(upNet));
     var newExe = await upd.Download((await upd.Launcher(true))!);
     Ok(newExe.EndsWith(".exe") && File.ReadAllText(newExe) == "new exe", "launcher: downloads the new version");
     upd.RemoveOldLaunchers();
     Ok(!File.Exists(newExe) && Directory.EnumerateFiles(Path.GetDirectoryName(newExe)!).Any(), "launcher: removes the download afterwards, keeps the rest");
-    upNet["/v9.0.0/DCT-Launcher.exe"] = "evil exe";
+    upNet["/v9.0.0/ModRack-Launcher.exe"] = "evil exe";
     Ok((await ThrowsAsync(async () => await upd.Download((await upd.Launcher(false))!))).Contains("damaged") && !Directory.EnumerateFiles(Path.GetDirectoryName(newExe)!, "*.exe*").Any(), "launcher: refuses a changed download");
 
     // Repair and removal

@@ -40,11 +40,24 @@ public sealed class Env
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         return new Env
         {
-            DataDir = Path.Combine(local, "DCT Launcher"),
-            DocumentsDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "DCT Launcher"),
+            DataDir = Renamed(local),
+            DocumentsDir = Renamed(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)),
             SavesDir = Path.Combine(local, "AITycoon", "Saved", "SaveGames"),
         };
     }
+
+    /// <summary>
+    /// The folder "ModRack Launcher" in parent. Up to 0.10 it was called "DCT Launcher": that folder is renamed once.
+    /// If that fails (a file is open), the old folder is used, so nothing gets lost.
+    /// </summary>
+    public static string Renamed(string parent)
+    {
+        string now = Path.Combine(parent, Name), old = Path.Combine(parent, OldName);
+        if (Directory.Exists(now) || !Directory.Exists(old)) return now;
+        try { Directory.Move(old, now); return now; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return old; }
+    }
+    public const string Name = "ModRack Launcher", OldName = "DCT Launcher";
 
     public void RequireGameClosed()
     {

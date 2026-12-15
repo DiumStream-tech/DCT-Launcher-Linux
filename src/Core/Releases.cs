@@ -120,7 +120,7 @@ public sealed partial class Releases
         _http = handler == null ? new HttpClient() : new HttpClient(handler);
         _http.MaxResponseContentBufferSize = 32 * 1024 * 1024;
         _http.Timeout = TimeSpan.FromMinutes(5);
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd("DCT-Launcher");
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd("ModRack-Launcher");
     }
 
     /// <summary>The newest finished ModKit, or null. Every mod depends on it, so pre-releases are never offered.</summary>
@@ -131,7 +131,11 @@ public sealed partial class Releases
     public async Task<Release?> Launcher(bool refresh) =>
         ParseLauncher(await Fetch(Source.Launcher, refresh));
 
-    public static Release? ParseLauncher(string json) => Parse(json, Source.Launcher, LauncherId, LauncherId + ".exe").FirstOrDefault();
+    /// <summary>The file is ModRack-Launcher.exe from 1.0.0 on. Releases also carry DCT-Launcher.exe, which older launchers look for.</summary>
+    public static Release? ParseLauncher(string json) =>
+        new[] { ExeName, OldExeName }.SelectMany(name => Parse(json, Source.Launcher, LauncherId, name))
+            .OrderBy(r => r.Experimental).ThenByDescending(r => r.Version, Comparer<string>.Create(Util.CompareVersions)).FirstOrDefault();
+    public const string ExeName = "ModRack-Launcher.exe", OldExeName = "DCT-Launcher.exe";
 
     /// <summary>Deletes launchers that were downloaded for an update.</summary>
     public void RemoveOldLaunchers()
