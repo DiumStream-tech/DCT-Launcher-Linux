@@ -19,8 +19,18 @@ public sealed record Source(string Repo, string Author, IReadOnlyList<string>? M
     public static readonly Source Kit = new("MajinBarx/DCTModKit", "MajinBarx");
     public static readonly Source Launcher = new("MajinBarx/DCT-Launcher", "MajinBarx");
 
+    /// <summary>The GitHub accounts of MajinBarx. Repos may move between them with a GitHub transfer.</summary>
+    public static readonly string[] OwnAccounts = ["MajinBarx", "ModworksDCT"];
+
     /// <summary>Decided by the GitHub account, because anyone could write any author into the list.</summary>
-    public bool Community => !Repo.StartsWith("MajinBarx/", StringComparison.OrdinalIgnoreCase);
+    public bool Community => !OwnAccounts.Contains(Repo.Split('/')[0], StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Where the repo may be: for an own repo the same name under each own account, otherwise only the repo itself.</summary>
+    public IEnumerable<string> Homes => Community ? [Repo] : OwnAccounts.Select(a => a + "/" + Repo.Split('/')[1]);
+
+    /// <summary>True if the link points into this repo (or, for an own repo, the same repo under the other own account).</summary>
+    public bool Holds(string url, string path = "") =>
+        Homes.Any(h => url.StartsWith($"https://github.com/{h}/{path}", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Reads sources.json. Entries that are not valid are left out, so one mistake never hides the others.</summary>
     public static List<Source> ParseList(string json)
@@ -79,7 +89,8 @@ public sealed partial class Releases
         : T("GitHub can't be reached right now. Check your connection and try again.");
 
     // The approved community repos. Adding one there needs no new launcher version.
-    const string SourceList = "https://raw.githubusercontent.com/MajinBarx/DCT-Mods/main/sources.json";
+    // After a move to the other own account the old address may be gone, so the new one is asked then.
+    static readonly string[] SourceLists = [.. Source.OwnAccounts.Select(a => $"https://raw.githubusercontent.com/{a}/DCT-Mods/main/sources.json")];
     const long MaxDownload = 64 * 1024 * 1024, MaxLauncher = 256 * 1024 * 1024;
     const string LauncherId = "DCT-Launcher";
     static readonly TimeSpan Pause = TimeSpan.FromMinutes(5);
@@ -147,16 +158,19 @@ public sealed partial class Releases
     async Task<List<Source>> Sources(bool refresh)
     {
         if (_sourcesFile == null)
-            return Source.ParseList(await Fetch("sources", SourceList, j => Source.ParseList(j), refresh, false, "[]"));
+            return Source.ParseList(await Fetch("sources", SourceLists, j => Source.ParseList(j), refresh, false, "[]"));
         try { return Source.ParseList(File.ReadAllText(_sourcesFile)); }
         catch (Exception e) when (e is IOException or JsonException) { throw new UserError(F($"The local sources.json can't be read. {e.Message}")); }
     }
 
     Task<string> Fetch(Source s, bool refresh, bool paused = false) =>
-        Fetch(s.Repo.Replace('/', '~'), $"https://api.github.com/repos/{s.Repo}/releases?per_page=100", j => Parse(j, s), refresh, paused);
+        Fetch(s.Repo.Replace('/', '~'), [.. s.Homes.OrderBy(h => h.Equals(s.Repo, StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+            .Select(h => $"https://api.github.com/repos/{h}/releases?per_page=100")], j => Parse(j, s), refresh, paused);
 
-    async Task<string> Fetch(string name, string url, Action<string> check, bool refresh, bool paused, string? ifMissing = null)
+    /// <param name="urls">Asked in turn while the answer is "not found". The first one is the usual address.</param>
+    async Task<string> Fetch(string name, string[] urls, Action<string> check, bool refresh, bool paused, string? ifMissing = null)
     {
+        var url = urls[0];
         var file = Path.Combine(_cache, name + ".json");
         var age = File.Exists(file) ? DateTime.UtcNow - File.GetLastWriteTimeUtc(file) : TimeSpan.MaxValue;
         if (refresh ? age >= TimeSpan.Zero && age < JustLoaded : age < TimeSpan.FromMinutes(15)) return File.ReadAllText(file);
@@ -171,7 +185,14 @@ public sealed partial class Releases
                 throw new HttpRequestException("GitHub's limit is used up.");
             }
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-            using var res = await _http.GetAsync(url, cts.Token);
+            var res = await _http.GetAsync(url, cts.Token);
+            foreach (var other in urls.Skip(1))
+            {
+                if (res.StatusCode != HttpStatusCode.NotFound) break;
+                res.Dispose();
+                res = await _http.GetAsync(other, cts.Token);
+            }
+            using var answer = res;
             if (api && (until = LimitedUntil(res)) != null) _limit = new Failure(DateTime.UtcNow, until);
             string json;
             if (ifMissing != null && res.StatusCode == HttpStatusCode.NotFound) json = ifMissing;
@@ -222,7 +243,7 @@ public sealed partial class Releases
                 var digest = a.Str("digest") ?? "";
                 var url = a.Str("browser_download_url") ?? "";
                 if (a.Str("name") != (asset ?? $"{id}-v{version}.zip") || !Regex.IsMatch(digest, @"^sha256:[0-9a-fA-F]{64}\z") ||
-                    !url.StartsWith($"https://github.com/{source.Repo}/releases/download/", StringComparison.OrdinalIgnoreCase)) continue;
+                    !source.Holds(url, "releases/download/")) continue;
                 if (!news.TryGetValue(id, out var all)) news[id] = all = [];
                 all.Add(new News(version, Changes(r.Str("body") ?? "")));
                 var pre = r.TryGetProperty("prerelease", out var p) && p.ValueKind == JsonValueKind.True;

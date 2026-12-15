@@ -361,6 +361,27 @@ try
     Ok(Source.ParseList("""[{"repo":"majinbarx/Extra","author":"Nobody","mods":["X"]},{"repo":"eve/mods","author":"MajinBarx","mods":["Y"]}]""")
         is [{ Community: false, Author: "MajinBarx" }, { Community: true, Author: "eve" }], "own repos count as own mods, and nobody else can use the name");
 
+    // ModworksDCT is MajinBarx's second account: repos may move there with a GitHub transfer
+    Ok(Releases.Parse($"[{Rel("A-v1.0.0", false, "ModworksDCT/DCT-Mods")}]", Source.Own) is [{ Community: false, Author: "MajinBarx" }],
+        "moved repo: a download from ModworksDCT for MajinBarx/DCT-Mods is taken");
+    Ok(Releases.Parse($"[{Rel("A-v1.0.0", false, "eve/DCT-Mods")},{Rel("B-v1.0.0", false, "ModworksDCT/Other")}]", Source.Own).Count == 0,
+        "moved repo: a download from a third account or another repo is refused");
+    Ok(Releases.Parse($"[{Rel("A-v1.0.0", false)}]", new Source("ModworksDCT/DCT-Mods", "MajinBarx")).Count == 1
+        && Releases.Parse($"[{Rel("A-v1.0.0", false, "ModworksDCT/mods")}]", new Source("amy/mods", "Amy", ["A"])).Count == 0,
+        "moved repo: works both ways between the own accounts, never for community repos");
+    Ok(Source.ParseList("""[{"repo":"ModworksDCT/DCT-OutdoorArea","author":"Nobody","mods":["OutdoorArea"]}]""") is [{ Community: false, Author: "MajinBarx" }],
+        "moved repo: ModworksDCT counts as own, not as community");
+    Ok(new Source("MajinBarx/DCT-Mods", "MajinBarx").Holds("https://github.com/ModworksDCT/DCT-Mods/releases/tag/A-v1.0.0")
+        && !new Source("MajinBarx/DCT-Mods", "MajinBarx").Holds("https://github.com/eve/DCT-Mods/releases/tag/A-v1.0.0"), "moved repo: the release page opens");
+    var moved = new FakeNet(new()
+    {
+        ["ModworksDCT/DCT-Mods/main/sources.json"] = """[{"repo":"amy/mods","author":"Amy","mods":["Cool"]}]""",
+        ["repos/ModworksDCT/DCT-Mods/"] = $"[{Rel("LongerCables-v1.0.0", false, "ModworksDCT/DCT-Mods")}]",
+        ["repos/amy/mods/"] = $"[{Rel("Cool-v1.0.0", false, "amy/mods")}]",
+    });
+    Ok((await new Releases(At("moved"), moved).Mods(true)).Mods.Select(m => $"{m.Id} {m.Community}").SequenceEqual(["LongerCables False", "Cool True"]),
+        "moved repo: list and releases are found under ModworksDCT when the old address is gone");
+
     // What's new
     Ok(Releases.Changes("Text.\n\n**New in 0.2.0**\n\n- One thing that\n  goes on.\n- `Two` in [a file](https://x.y)\n\nStack them.\n**Fixed**\n- Three\n\n## Install\n- no\n") is ["- One thing that goes on.", "- Two in a file", "- Three"], "news: takes the changes, not the rest");
     Ok(Releases.Changes("Text.\n\nUpdate;\n\nNow with repeaters.\n") is ["Now with repeaters."] && Releases.Changes("A mod.\n\n**Status:** new and tested.\n- x").Count == 0, "news: a plain title works, a text without changes gives nothing");

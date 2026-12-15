@@ -275,7 +275,7 @@ sealed class Bridge
             case "addMods": Shell("https://github.com/MajinBarx/DCT-Mods/blob/main/CONTRIBUTING.md"); break;
             case "page":
                 var r = (await _releases.Mods(false)).Mods.FirstOrDefault(r => r.Id == mod);
-                if (r != null && r.Page.StartsWith($"https://github.com/{r.Repo}/", StringComparison.OrdinalIgnoreCase)) Shell(r.Page);
+                if (r != null && new Source(r.Repo, r.Author).Holds(r.Page)) Shell(r.Page);
                 break;
         }
     }
