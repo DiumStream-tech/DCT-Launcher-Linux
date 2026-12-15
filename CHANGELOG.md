@@ -9,7 +9,7 @@
 - **Get mods** shows how often each mod was downloaded and sorts by downloads, newest or name. If the author writes `Game build: 27393617` in the release text, you see whether the mod was tested with your game build
 - **Back up saves every day you play** (on by default) and **Close the launcher when the game starts** (off by default) under Settings
 - Backups show which saves they hold
-- **Make mods** is gone: creating, checking and packing mods and finding game values move to the DCT ModKit. **Watch the log** is now under Settings
+- **Make mods** is gone. Finding game values is now in the game with DCT ModKit 0.6.1 (Ctrl+F6). **Watch the log** is now under Settings
 
 ## 0.10.2 (pre-release)
 
