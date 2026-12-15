@@ -254,11 +254,11 @@ sealed class Bridge
         Util.WriteText(SettingsFile, d.SelectedPath);
     }
 
-    /// <summary>Saves lose the new parts of a mod that is off or gone, so they are copied first. False if there was nothing to do.</summary>
+    /// <summary>Saves lose the new parts and buildables of a mod that is off or gone, so they are copied first. False if there was nothing to do.</summary>
     bool BackupForParts(string reason, string id)
     {
         _env.RequireGameClosed();
-        return Mods.Get(id).HasParts && _backups.Create(reason + id) != null;
+        return Mods.Get(id).InSaves && _backups.Create(reason + id) != null;
     }
 
     async Task Open(string what, string mod)

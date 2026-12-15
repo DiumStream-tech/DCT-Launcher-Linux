@@ -6,11 +6,21 @@ namespace DctLauncher;
 
 /// <param name="Partial">On, but its code patches stay off until the player allows them. The ModKit loads the rest of the mod anyway.</param>
 /// <param name="HasParts">Adds hardware parts (ModKit 0.3.0). Without the mod, a save turns them into the part they are based on.</param>
+/// <param name="HasBuildables">Adds buildables (ModKit 0.6.0). Without the mod, a save loses the placed ones and their cables.</param>
 public sealed record Mod(string Id, string Folder, string Name, string Description, string Version, string Author,
-    bool On, bool ChangesCode, bool Approved, bool HasScript, string Problem, bool Blocked, bool HasSettings = false, bool Partial = false, bool HasParts = false, bool OnlyPatches = false);
+    bool On, bool ChangesCode, bool Approved, bool HasScript, string Problem, bool Blocked, bool HasSettings = false, bool Partial = false, bool HasParts = false, bool OnlyPatches = false,
+    bool HasBuildables = false)
+{
+    /// <summary>Saves keep what the mod adds only while it is on. Turning it off needs a warning and a backup.</summary>
+    public bool InSaves => HasParts || HasBuildables;
+}
 
 /// <summary>What a ZIP would install. Shown before anything is copied.</summary>
-public sealed record ModZip(string Id, string Name, string Version, string Author, bool ChangesCode, bool HasScript, string Replaces, bool HasParts = false);
+public sealed record ModZip(string Id, string Name, string Version, string Author, bool ChangesCode, bool HasScript, string Replaces, bool HasParts = false,
+    bool HasBuildables = false)
+{
+    public bool InSaves => HasParts || HasBuildables;
+}
 
 /// <summary>
 /// DCTMods/load_order.txt: one id per line, "-Id" is off, "#" starts a comment.
@@ -111,14 +121,15 @@ public sealed partial class ModFolder(Env env, Game game)
                 var script = File.Exists(Path.Combine(dir, m.Str("main") ?? "main.lua"));
                 var allowed = !patches || approved.Contains(id);
                 // Without permission only the patches stay off. A mod that has nothing else does nothing, so it counts as off.
-                var onlyPatches = patches && !script && !HasJson(dir, "tweaks") && !HasJson(dir, "parts");
+                var onlyPatches = patches && !script && !HasJson(dir, "tweaks") && !HasJson(dir, "parts") && !HasJson(dir, "buildables");
                 var on = order.IsOn(id) && problem == "" && (allowed || !onlyPatches);
                 var requires = m.TryGetProperty("requires", out var rq) && rq.ValueKind == JsonValueKind.Object
                     ? rq.EnumerateObject().Select(p => p.Name).ToList() : [];
                 found.Add((new Mod(id, folder, m.Str("name") ?? id, Description(m), m.Str("version") ?? "0.0.0",
                     m.Str("author") ?? "", on,
                     patches, approved.Contains(id), script,
-                    problem, problem != "", ModSettings.Parse(m, "en").Count > 0, on && !allowed, HasJson(dir, "parts"), onlyPatches), requires));
+                    problem, problem != "", ModSettings.Parse(m, "en").Count > 0, on && !allowed, HasJson(dir, "parts"), onlyPatches,
+                    HasJson(dir, "buildables")), requires));
             }
             catch (Exception e) when (e is JsonException or IOException or InvalidOperationException)
             {
@@ -245,13 +256,16 @@ public sealed partial class ModFolder(Env env, Game game)
             return new ModZip(id, m.Str("name") ?? id, m.Str("version") ?? "0.0.0", m.Str("author") ?? "",
                 files.Any(f => f.StartsWith("patches/", StringComparison.OrdinalIgnoreCase)),
                 files.Any(f => f.EndsWith(".lua", StringComparison.OrdinalIgnoreCase)), old == null ? "" : old.Version == "" ? T("unknown") : old.Version,
-                files.Any(f => f.StartsWith("parts/", StringComparison.OrdinalIgnoreCase) && f.EndsWith(".json", StringComparison.OrdinalIgnoreCase)));
+                Json(files, "parts"), Json(files, "buildables"));
         }
         catch (Exception e) when (e is InvalidDataException or JsonException or IOException)
         {
             throw new UserError(T("This file is not a readable mod ZIP."));
         }
     }
+
+    static bool Json(List<string> files, string folder) =>
+        files.Any(f => f.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase) && f.EndsWith(".json", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Helper scripts for the mod's author or reviewers. Nothing in the game uses them, so they are not installed.</summary>
     static bool IsTool(string path) => path.Replace('\\', '/').StartsWith("tools/", StringComparison.OrdinalIgnoreCase);
@@ -299,13 +313,13 @@ public sealed partial class ModFolder(Env env, Game game)
                 if (File.Exists(config)) File.Copy(config, Path.Combine(staging, "config.json"), true);
                 Util.CopyDir(target, Util.UniqueDir(env.RemovedDir, $"{old.Folder}-{Util.Stamp()}"));
             }
-            return Put(staging, target, old, info.Id, info.ChangesCode, info.HasParts);
+            return Put(staging, target, old, info.Id, info.ChangesCode, info.InSaves);
         }
         catch (InvalidDataException) { throw new UserError(T("This ZIP is damaged. Nothing was installed.")); }
         finally { if (Directory.Exists(staging)) Directory.Delete(staging, true); }
     }
 
-    Mod Put(string staging, string target, Mod? old, string id, bool changesCode, bool hasParts)
+    Mod Put(string staging, string target, Mod? old, string id, bool changesCode, bool inSaves)
     {
         Util.SwapDir(staging, target);
         // Windows can give a new folder the time of the old one. The report compares it with the last game.
@@ -315,8 +329,8 @@ public sealed partial class ModFolder(Env env, Game game)
         if (old == null || changesCode)
         {
             var order = new LoadOrder(game.Mods);
-            // Turning a mod with parts off would take them out of the save, so it stays on without its patches.
-            order.Set(id, !changesCode || (old is { On: true, HasParts: true } && hasParts));
+            // Turning a mod with parts or buildables off would take them out of the save, so it stays on without its patches.
+            order.Set(id, !changesCode || (old is { On: true, InSaves: true } && inSaves));
             order.Save();
         }
         return Get(id);
@@ -359,7 +373,7 @@ public sealed partial class ModFolder(Env env, Game game)
         {
             Util.CopyDir(old.Dir, staging);
             Util.CopyDir(DirOf(now), Util.UniqueDir(env.RemovedDir, $"{now.Folder}-{Util.Stamp()}"));
-            return Put(staging, DirOf(now), now, id, HasJson(staging, "patches"), HasJson(staging, "parts"));
+            return Put(staging, DirOf(now), now, id, HasJson(staging, "patches"), HasJson(staging, "parts") || HasJson(staging, "buildables"));
         }
         finally { if (Directory.Exists(staging)) Directory.Delete(staging, true); }
     }

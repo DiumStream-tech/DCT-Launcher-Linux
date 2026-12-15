@@ -1,5 +1,6 @@
 // Runs the launcher core against a made-up game folder. Downloads are real.
 // Usage: dotnet run --project tests [-- <dump folder to test the value search with>]
+using System.Diagnostics;
 using System.IO.Compression;
 using System.Net;
 using System.Runtime.CompilerServices;
@@ -22,7 +23,8 @@ string MakeZip(string name, params (string Path, string Text)[] files)
 
 static string Here([CallerFilePath] string file = "") => file;
 var running = false;
-var env = new Env { DataDir = root + @"\data", DocumentsDir = root + @"\docs", SavesDir = root + @"\saves", IsGameRunning = () => running };
+var mcp = 0; // dctmk_mcp.exe started by an AI assistant from the ModKit folder
+var env = new Env { DataDir = root + @"\data", DocumentsDir = root + @"\docs", SavesDir = root + @"\saves", IsGameRunning = () => running, McpRunningIn = _ => mcp };
 var lib = root + @"\lib";
 var game = new Game(lib + @"\steamapps\common\DataCenter Tycoon");
 Directory.CreateDirectory(game.Win64);
@@ -45,6 +47,19 @@ try
     running = true;
     Ok((await ThrowsAsync(() => inst.Install(game, _ => { }))).StartsWith("Close DataCenter") && !Directory.Exists(game.Ue4ss), "setup refuses while the game runs");
     running = false;
+    mcp = 2;
+    Ok((await ThrowsAsync(() => inst.Install(game, _ => { }))).StartsWith("An AI assistant") && !Directory.Exists(game.Ue4ss), "setup refuses while an AI assistant uses the ModKit");
+    mcp = 0;
+    {
+        // The real search: a program called dctmk_mcp.exe in one folder, but not in another.
+        var (inside, outside) = (root + @"\mcp\Win64", root + @"\mcp\Win64x");
+        Directory.CreateDirectory(inside + @"\ue4ss");
+        File.Copy(Path.Combine(Environment.SystemDirectory, "PING.EXE"), inside + @"\ue4ss\dctmk_mcp.exe");
+        using var p = Process.Start(new ProcessStartInfo(inside + @"\ue4ss\dctmk_mcp.exe", "-n 30 127.0.0.1") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true })!;
+        var real = Env.Default();
+        Ok(real.McpRunningIn(inside) == 1 && real.McpRunningIn(outside) == 0 && real.McpRunningIn(root + @"\mcp\Win") == 0, "finds dctmk_mcp.exe only inside the game folder");
+        p.Kill(); p.WaitForExit();
+    }
     File.WriteAllText(game.Win64 + @"\dwmapi.dll", "other tool");
     Ok((await ThrowsAsync(() => inst.Install(game, _ => { }))).StartsWith("Another tool") && File.ReadAllText(game.Win64 + @"\dwmapi.dll") == "other tool", "keeps a foreign dwmapi.dll");
     File.Delete(game.Win64 + @"\dwmapi.dll");
@@ -255,6 +270,39 @@ try
     Ok(bads.Count == 11 && new[] { "look like", "must start with ram_", "game already", "ram_9", "must be a text", "\"price\"", "\"Tier\"", "\"RamGB\" must be a number", "Speed", "curly", "twice" }.All(x => bads.Count(i => i.Contains(x)) == 1), "parts: finds every kind of mistake: " + string.Join(" | ", bads));
     Ok(shop.Check(ModWith("PartsB", "{\"parts\":[]}")) is [var empty] && empty.Contains("empty") && shop.Check(ModWith("PartsB", "[]")) is [var bare] && bare.Contains("missing"), "parts: an empty or bare list is a mistake");
     mods.Remove("PartsA"); mods.Remove("PartsB");
+
+    // New buildables (ModKit 0.6.0)
+    string Buildables(string id, string json, string more = ",\"min_modkit\":\"0.6.0\"")
+    {
+        Directory.CreateDirectory(game.Mods + $@"\{id}\buildables");
+        Directory.CreateDirectory(game.Mods + $@"\{id}\models");
+        File.WriteAllText(game.Mods + $@"\{id}\mod.json", $"{{\"id\":\"{id}\",\"version\":\"1.0.0\",\"author\":\"x\",\"description\":\"x\"{more}}}");
+        File.WriteAllText(game.Mods + $@"\{id}\buildables\a.json", json);
+        File.WriteAllText(game.Mods + $@"\{id}\picture.png", "png");
+        File.WriteAllText(game.Mods + $@"\{id}\models\box.obj", "mtllib box.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
+        File.WriteAllText(game.Mods + $@"\{id}\models\box.mtl", "newmtl a\n");
+        File.WriteAllText(game.Mods + $@"\{id}\models\flat.obj", "v 0 0 0\n");
+        File.WriteAllText(game.Mods + $@"\{id}\models\lost.obj", "mtllib gone.mtl\nf 1 2 3\n");
+        return id;
+    }
+    File.WriteAllText(api, "VERSION = \"0.6.0\"");
+    File.WriteAllText(game.Mods + @"\_dump\settings.json", """{"asset:/Game/DCT/Data/Build/DA_Build_NetworkSwitch8.DA_Build_NetworkSwitch8":{}}""");
+    const string goodBuild = """{"buildables":[{"id":"FiberSwitch","base":"NetworkSwitch8","name":"Fiber switch","description":"d","category":"Network","price":900,"refund":0.75,"unlock_level":3,"max_cable_m":60,"outputs":14,"picture":"picture.png","model":{"file":"models/box.obj","up":"z","scale":100,"keep":["a"]}}]}""";
+    Ok(shop.Check(Buildables("BuildA", goodBuild)) is [] && mods.Get("BuildA") is { HasBuildables: true, InSaves: true, HasParts: false }, "buildables: a correct buildable has no mistakes: " + string.Join(" | ", shop.Check("BuildA")));
+    Ok(shop.Check(Buildables("BuildB", goodBuild.Replace("FiberSwitch", "fiberswitch"), "")) is [var bdup, var bmin] && bdup.Contains("BuildA") && bmin.Contains("0.6.0"), "buildables: finds an id of another mod and a missing min_modkit");
+    var bbads = shop.Check(Buildables("BuildB", """{"buildables":[{"id":"1x","base":"NetworkSwitch8","name":"x"},{"id":"NetworkSwitch8","base":"NetworkSwitch8","name":"x"},{"id":"B1","base":"Nope","name":" "},{"id":"B2","base":"NetworkSwitch8","name":"x","price":1.5,"refund":2,"unlock_level":0,"max_cable_m":2000,"outputs":129},7,{"id":"b2","base":"NetworkSwitch8","name":"x"},{"id":"B3","base":"NetworkSwitch8","name":"x","picture":"../p.png"},{"id":"B4","base":"NetworkSwitch8","name":"x","picture":"gone.png","model":"models/gone.obj"},{"id":"B5","base":"NetworkSwitch8","name":"x","model":"m.fbx"},{"id":"B6","base":"NetworkSwitch8","name":"x","model":{"file":"models/flat.obj","up":"x","scale":0,"keep":"a"}},{"id":"B7","base":"NetworkSwitch8","name":"x","model":{"file":"models/lost.obj"}},{"id":"B8","base":"NetworkSwitch8","name":"x","model":3}]}"""));
+    var bkinds = new[] { "\"id\" must look like", "game already has a buildable", "Nope is not", "\"name\" must be a text", "\"price\" must be a whole number from 0 to 1000000000000", "\"refund\" must be a number from 0 to 1", "\"unlock_level\"", "\"max_cable_m\"", "\"outputs\" must be a whole number from 1 to 128", "curly", "twice", ".png or .jpg", "picture gone.png is missing", "model models/gone.obj is missing", "must be an .obj", "\"up\"", "\"scale\"", "\"keep\"", "has no faces", "needs gone.mtl", "a file name or an object" };
+    Ok(bbads.Count == bkinds.Length && bkinds.All(x => bbads.Count(i => i.Contains(x)) == 1), "buildables: finds every kind of mistake: " + string.Join(" | ", bbads));
+    Ok(shop.Check(Buildables("BuildB", "{\"buildables\":[]}")) is [var bempty] && bempty.Contains("empty"), "buildables: an empty list is a mistake");
+    // Without the mod, a save loses the buildables, so an update with code patches keeps it on like a mod with parts.
+    var buildDir = mods.DirOf(mods.Get("BuildA"));
+    Directory.CreateDirectory(buildDir + @"\patches");
+    File.WriteAllText(buildDir + @"\patches\a.json", "{\"patches\":[]}");
+    var buildZip = root + @"\BuildA.zip";
+    ZipFile.CreateFromDirectory(buildDir, buildZip, CompressionLevel.Fastest, true);
+    Ok(mods.Inspect(buildZip) is { HasBuildables: true, InSaves: true, ChangesCode: true } && mods.Install(buildZip) is { On: true, Partial: true }, "buildables: an update keeps the mod on, only the code patches wait");
+    mods.Remove("BuildA"); mods.Remove("BuildB");
+    File.WriteAllText(api, "VERSION = \"0.3.0\"");
     Directory.Delete(game.Mods + @"\_dump", true);
     File.WriteAllText(api, apiText);
 
@@ -373,6 +421,7 @@ try
     string Tree(string dir) => string.Join("\n", Directory.EnumerateFileSystemEntries(dir, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal).Select(f => f[dir.Length..] + " " + (File.Exists(f) ? Util.Sha256(f) : "")));
     var (treeBefore, savesBefore, backupsBefore, modsBefore) = (Tree(game.Root), Tree(env.SavesDir), backups.List().Count, mods.List().Count);
     running = true; Ok(Throws(() => resets.Create(game)).StartsWith("Close") && Tree(game.Root) == treeBefore, "reset: not while the game runs"); running = false;
+    mcp = 1; Ok(Throws(() => resets.Create(game)).StartsWith("An AI assistant") && Tree(game.Root) == treeBefore, "reset: not while an AI assistant uses the ModKit"); mcp = 0;
     using (File.Open(game.LuaMods + @"\mods.txt", FileMode.Open, FileAccess.Read, FileShare.Read))
     {
         var refused = false;
@@ -545,6 +594,9 @@ try
     Ok(Installer.ModKitState(game).State == "ok" && Installer.Ue4ssState(game).State == "ok" && File.ReadAllText(game.Ue4ss + @"\UE4SS-settings.ini").EndsWith("; mine"), "repair restores both, keeps settings");
     var count = mods.List().Count;
     Directory.CreateDirectory(game.LuaMods + @"\Foreign"); File.WriteAllText(game.LuaMods + @"\Foreign\main.lua", "");
+    mcp = 1;
+    Ok(Throws(() => inst.Remove(game)).StartsWith("An AI assistant") && Installer.ModKitState(game).State == "ok", "removal: not while an AI assistant uses the ModKit, and nothing is half deleted");
+    mcp = 0;
     Ok(!inst.Remove(game) && Installer.ModKitState(game).State == "missing" && Installer.Ue4ssState(game).State == "ok", "removal keeps UE4SS for other Lua mods");
     Directory.Delete(game.LuaMods + @"\Foreign", true);
     Ok(inst.Remove(game) && Installer.Ue4ssState(game).State == "missing" && !File.Exists(game.Win64 + @"\dwmapi.dll"), "removal takes UE4SS away");

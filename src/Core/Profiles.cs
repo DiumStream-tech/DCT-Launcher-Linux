@@ -12,7 +12,7 @@ public sealed record ProfileMod(bool Waiting, string? Config, bool Gone = false)
 public sealed record Profile(string Id, string Name, string Order, Dictionary<string, ProfileMod> Mods);
 
 /// <param name="On">How many mods are on in it.</param>
-/// <param name="LosesParts">Mods with new hardware parts that are on now and would go off.</param>
+/// <param name="LosesParts">Mods with new hardware parts or buildables that are on now and would go off.</param>
 public sealed record ProfileInfo(string Id, string Name, int On, List<string> LosesParts);
 
 /// <param name="Ask">Mods that stay off because their code patches need permission again.</param>
@@ -65,7 +65,7 @@ public sealed class Profiles(Env env, Game game, ModFolder mods, Backups backups
     }
 
     static List<string> LosesParts(LoadOrder order, List<Mod> installed) =>
-        [.. installed.Where(m => m.On && m.HasParts && !order.IsOn(m.Id)).Select(m => m.Id)];
+        [.. installed.Where(m => m.On && m.InSaves && !order.IsOn(m.Id)).Select(m => m.Id)];
 
     /// <summary>Mods the launcher can name in load_order.txt. If two share an id, the first one counts.</summary>
     static IEnumerable<Mod> Usable(List<Mod> installed) => installed.Where(m => ModFolder.IsId(m.Id)).DistinctBy(m => m.Id);
@@ -89,7 +89,7 @@ public sealed class Profiles(Env env, Game game, ModFolder mods, Backups backups
             // Installed while another profile was active.
             if ((!known || was!.Gone) && order.IndexOf(m.Id) < 0) { order.Set(m.Id, false); continue; }
             // As after an update: new game code waits for permission, but parts must not vanish from the saves.
-            if (!order.IsOn(m.Id) || !Waits(m) || m.HasParts || was is { Waiting: true }) continue;
+            if (!order.IsOn(m.Id) || !Waits(m) || m.InSaves || was is { Waiting: true }) continue;
             order.Set(m.Id, false);
             ask.Add(m.Id);
         }

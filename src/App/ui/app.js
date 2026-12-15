@@ -111,11 +111,16 @@ function ask(title, texts, yes, no, onYes) {
 // Actions ------------------------------------------------------------------------
 const nameOf = (m) => INFO[m.id]?.name ?? m.name ?? m.title;
 const partsWarning = (m) => [
-  t("{0} adds its own hardware parts. Without the mod, a save loads them as the normal parts they are based on.", nameOf(m)),
-  t("When the game saves after that, the change is permanent. Turning the mod on again does not bring the parts back, only a backup does.")];
+  m.hasParts && t("{0} adds its own hardware parts. Without the mod, a save loads them as the normal parts they are based on.", nameOf(m)),
+  m.hasBuildables && t("{0} adds its own buildables. Without the mod, a save loses the placed ones, together with their cables.", nameOf(m)),
+  t("When the game saves after that, the change is permanent. Turning the mod on again does not bring them back, only a backup does.")];
+// For several mods: what saves lose when the game saves without them.
+const savesLose = (list) => [
+  list.some((m) => m.hasParts) && t("New hardware parts from your mods become normal parts in your saves as soon as the game saves without them."),
+  list.some((m) => m.hasBuildables) && t("Buildables from your mods disappear from your saves, with their cables, as soon as the game saves without them.")];
 function toggle(m) {
   const off = () => act(() => call("toggle", { mod: m.id, on: false }), (saved) => (saved ? t("Saves backed up. {0} turned off", nameOf(m)) : t("{0} turned off", nameOf(m))));
-  if (m.on && m.hasParts) return ask(t("Turn off {0}?", nameOf(m)), partsWarning(m), t("Back up saves and turn off"), t("Keep it on"), off);
+  if (m.on && m.inSaves) return ask(t("Turn off {0}?", nameOf(m)), partsWarning(m), t("Back up saves and turn off"), t("Keep it on"), off);
   if (m.on) return off();
   if (m.changesCode && !m.approved) return allowCode(m);
   act(() => call("toggle", { mod: m.id, on: true }), t("{0} turned on", nameOf(m)));
@@ -140,23 +145,25 @@ function goBack(m) {
   ask(t("Go back to {0} {1}?", nameOf(m), to), [
     t("The older version comes back with the settings it had then. The current version is moved to the folder Removed mods."),
     m.hasParts && t("If the older version does not have all new parts, they turn into normal parts in your saves. So your saves are backed up first."),
+    m.hasBuildables && t("If the older version does not have all buildables, the missing ones disappear from your saves. So your saves are backed up first."),
     m.changesCode && t("If the older version changes game code, you have to allow that again."),
     updateOf(m) ? "" : t("The launcher will offer the newer version again as an update.")],
   t("Go back"), t("Cancel"), () => act(() => call("back", { mod: m.id }), ({ mod }) => (mod.partial || (mod.changesCode && !mod.approved)
     ? t("{0} is back to version {1}. Allow its code patches again to use them.", nameOf(m), mod.version) : t("{0} is back to version {1}.", nameOf(m), mod.version))));
 }
 function removeMod(m) {
-  ask(t("Remove {0}?", nameOf(m)), m.hasParts ? [...partsWarning(m), t("The mod is moved to the folder Removed mods, so you can bring it back.")]
+  ask(t("Remove {0}?", nameOf(m)), m.inSaves ? [...partsWarning(m), t("The mod is moved to the folder Removed mods, so you can bring it back.")]
     : [t("The mod is moved to the folder Removed mods, so you can bring it back. What you built with it stays in your save.")],
-  m.hasParts ? t("Back up saves and remove") : t("Remove mod"), t("Keep it"),
+  m.inSaves ? t("Back up saves and remove") : t("Remove mod"), t("Keep it"),
   () => act(() => call("remove", { mod: m.id }), (saved) => (saved ? t("Saves backed up. {0} removed", nameOf(m)) : t("{0} removed", nameOf(m)))));
 }
 async function zip(promise) {
   let z;
   try { z = await promise; } catch (e) { return say(e.message, true); }
   if (!z) return;
-  const runs = z.changesCode && z.hasParts && z.replaces ? t("It changes game code. These changes stay off until you allow them again.") : z.changesCode ? t("It changes game code and starts turned off. You decide when to allow it.")
-    : z.hasScript ? t("It runs its own code on your PC when the game starts.") : z.hasParts ? t("It adds new hardware parts to the game.") : t("It only changes game values.");
+  const runs = z.changesCode && z.inSaves && z.replaces ? t("It changes game code. These changes stay off until you allow them again.") : z.changesCode ? t("It changes game code and starts turned off. You decide when to allow it.")
+    : z.hasScript ? t("It runs its own code on your PC when the game starts.") : z.hasParts ? t("It adds new hardware parts to the game.")
+    : z.hasBuildables ? t("It adds new buildables to the game.") : t("It only changes game values.");
   ask(z.replaces ? t("Update {0}?", z.name) : t("Install {0}?", z.name), [
     (z.author ? t("Version {0} by {1}.", z.version, z.author) : t("Version {0}.", z.version)) + (z.replaces ? " " + t("Replaces version {0}. Your settings stay.", z.replaces) : ""),
     runs, t("Only install mods from people you trust.")],
@@ -231,7 +238,7 @@ async function updateLauncher() {
 const setup = () => { if (ui.busy) return; ui.step = 0; act(() => call("setup").finally(() => { ui.step = -1; }), t("Mod support is installed")); };
 const resetAll = () => ask(t("Remove all mods and tools?"), [
   t("This takes all mods, the DCT ModKit and UE4SS out of the game in one step, also those you installed without this launcher. After that, the game runs as it did before mods."),
-  S.mods.some((m) => m.on && m.hasParts) && t("New hardware parts from your mods become normal parts in your saves as soon as the game saves without them."),
+  ...savesLose(S.mods.filter((m) => m.on)),
   t("Your saves are backed up and stay as they are. What you built with mods stays in them."),
   t("Mods, settings and tools are kept in the folder Before reset. You can bring everything back with one click.")],
 t("Remove everything"), t("Cancel"), () => act(() => call("reset"), t("All mods and tools are removed. The game is as it was before.")));
@@ -241,7 +248,8 @@ const undoReset = () => ask(t("Bring back mods and tools?"), [
 t("Bring everything back"), t("Cancel"), () => act(() => call("undoReset", { reset: S.reset.id }), t("Your mods and tools are back")));
 const removeSupport = () => ask(t("Remove mod support?"), [
   t("Mods stop working until you install it again. Your mods and their settings stay in the game folder, and your saves are not touched."),
-  S.mods.some((m) => m.on && m.hasParts) && t("New hardware parts from your mods become normal parts in your saves as soon as the game saves without them. Back up your saves first under Saves."),
+  ...savesLose(S.mods.filter((m) => m.on)),
+  S.mods.some((m) => m.on && m.inSaves) && t("Back up your saves first under Saves."),
   t("UE4SS is only removed if this launcher installed it and no other mods use it.")], t("Remove mod support"), t("Keep it"),
 () => act(() => call("removeSupport"), (ue) => (ue ? t("DCT ModKit and UE4SS removed") : t("DCT ModKit removed. UE4SS stays."))));
 function updateAll(list) {
@@ -265,9 +273,12 @@ function useProfile(id) {
   const p = S.profiles.all.find((x) => x.id === id), go = () => act(() => call("profileUse", { profile: id }), profileDone);
   render(); // The list shows the active profile until the switch is done.
   if (p.losesParts.length === 0) return go();
+  const lost = p.losesParts.map((id) => S.mods.find((m) => m.id === id)).filter(Boolean), of = (k) => namesOf(lost.filter((m) => m[k]).map((m) => m.id));
   ask(t("Switch to {0}?", p.name), [
-    t("These mods go off: {0}. They add their own hardware parts. Without them, a save loads these as the normal parts they are based on.", namesOf(p.losesParts)),
-    t("When the game saves after that, the change is permanent. Switching back does not bring the parts back, only a backup does.")],
+    t("These mods go off: {0}.", namesOf(p.losesParts)),
+    lost.some((m) => m.hasParts) && t("Without {0}, a save loads their hardware parts as the normal parts they are based on.", of("hasParts")),
+    lost.some((m) => m.hasBuildables) && t("Without {0}, a save loses their placed buildables, together with their cables.", of("hasBuildables")),
+    t("When the game saves after that, the change is permanent. Switching back does not bring them back, only a backup does.")],
   t("Back up saves and switch"), t("Stay here"), go);
 }
 // A dialog with a name. The app checks the name, and a mistake is shown here so that nothing typed is lost.
@@ -287,7 +298,7 @@ function nameDialog(title, value, yes, send, done, ...more) {
 }
 function newProfile() {
   let allOff = false;
-  const parts = S.mods.some((m) => m.on && m.hasParts) && h("p", { hidden: true }, t("Some of your mods add hardware parts. Without them, these become normal parts in your saves as soon as the game saves. Your saves are backed up first."));
+  const parts = S.mods.some((m) => m.on && m.inSaves) && h("p", { hidden: true }, ...savesLose(S.mods.filter((m) => m.on)).filter(Boolean).map((x) => x + " "), t("Your saves are backed up first."));
   const kinds = [[false, t("My current mods"), t("The same mods, order and settings as now")], [true, t("All mods off"), t("Turn on only what you want")]].map(([value, label, hint]) =>
     h("button.kind", { type: "button", "aria-pressed": String(!value), onclick: () => {
       allOff = value;

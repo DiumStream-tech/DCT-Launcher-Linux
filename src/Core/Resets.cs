@@ -45,7 +45,7 @@ public sealed class Resets(Env env, Backups backups)
     /// <summary>Returns true if saves were backed up too.</summary>
     public bool Create(Game g)
     {
-        env.RequireGameClosed();
+        env.RequireModKitFree(g);
         if (Installer.Ue4ssState(g).State == "other")
             throw new UserError(T("Another mod tool that this launcher does not know is in the game folder. Remove it by hand first. Nothing was changed."));
         if (!Items(g).Any(i => Exists(i.Path))) throw new UserError(T("There are no mods or tools to remove."));
@@ -96,7 +96,7 @@ public sealed class Resets(Env env, Backups backups)
     /// <summary>Brings everything back as it was. Mods and tools that were installed in the meantime are kept in the same folder.</summary>
     public void Restore(Game g, string id)
     {
-        env.RequireGameClosed();
+        env.RequireModKitFree(g);
         if (List(g).All(r => r.Id != id)) throw new UserError(T("This copy no longer exists."));
         var ready = new List<(string From, string To)>();
         try

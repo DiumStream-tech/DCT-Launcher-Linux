@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.1 (pre-release)
+
+- **Mods with new buildables** (DCT ModKit 0.6.0): before such a mod goes off, is removed or a profile switch turns it off, the launcher warns you and backs up your saves. Without the mod, a save loses the placed buildables and their cables
+- An update that brings new code patches keeps a mod with buildables on, like a mod with new parts. Only the patches wait for your permission
+- While an AI assistant uses the DCT ModKit (`dctmk_mcp.exe`), **Update ModKit**, **Repair**, **Remove mod support** and **Remove everything** stop with a clear message and change nothing. Before, they failed with "access denied", and removing mod support could leave half a ModKit behind
+- **Check this mod** checks `buildables/*.json` with the rules of the ModKit: ids, numbers, the picture and the 3D model with its `.mtl` file
+
 ## 0.10.0 (pre-release)
 
 - **Profiles:** keep several sets of mods, for example "Solo" and "Co-op", and switch between them under **My mods**. A profile remembers which mods are on, their order and their settings. Your saves are the same in all profiles

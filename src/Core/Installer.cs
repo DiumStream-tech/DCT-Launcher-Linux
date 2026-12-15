@@ -50,7 +50,7 @@ public sealed class Installer(Env env, Releases releases, Backups backups)
     /// <summary>Runs the whole setup. Also used to repair and to update.</summary>
     public async Task Install(Game g, Action<int> step)
     {
-        env.RequireGameClosed();
+        env.RequireModKitFree(g);
         var ue = Ue4ssState(g);
         if (ue.State == "other")
             throw new UserError(ue.Version == ""
@@ -73,7 +73,7 @@ public sealed class Installer(Env env, Releases releases, Backups backups)
             ?? throw new UserError(T("No ModKit release was found on GitHub. Try again later."));
         var installed = ModKitState(g);
         var kitZip = await releases.Download(kit);
-        env.RequireGameClosed();
+        env.RequireModKitFree(g);
         // A newer, self-built ModKit stays.
         var keep = installed.State == "ok" && Util.CompareVersions(installed.Version, kit.Version) > 0;
         if (!keep) InstallModKit(g, kitZip);
@@ -178,7 +178,7 @@ public sealed class Installer(Env env, Releases releases, Backups backups)
     /// </summary>
     public bool Remove(Game g)
     {
-        env.RequireGameClosed();
+        env.RequireModKitFree(g);
         if (Directory.Exists(g.ModKit)) Directory.Delete(g.ModKit, true);
         if (File.Exists(g.ModsTxt))
         {

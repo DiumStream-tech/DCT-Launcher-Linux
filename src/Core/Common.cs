@@ -16,6 +16,20 @@ public sealed class Env
     public required string SavesDir { get; init; }
     public Func<bool> IsGameRunning { get; init; } =
         () => Process.GetProcessesByName("AITycoon-Win64-Shipping").Length > 0;
+    /// <summary>
+    /// How many dctmk_mcp.exe run from inside a folder. An AI assistant starts it from the ModKit folder (ModKit 0.6.0),
+    /// and while it runs, Windows does not let anyone move or delete that folder.
+    /// </summary>
+    public Func<string, int> McpRunningIn { get; init; } = folder =>
+    {
+        var root = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var n = 0;
+        foreach (var p in Process.GetProcessesByName("dctmk_mcp"))
+            using (p)
+                try { if (p.MainModule?.FileName is { } f && f.StartsWith(root, StringComparison.OrdinalIgnoreCase)) n++; }
+                catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { }
+        return n;
+    };
 
     public string BackupsDir => Path.Combine(DocumentsDir, "Backups");
     public string RemovedDir => Path.Combine(DocumentsDir, "Removed mods");
@@ -36,6 +50,14 @@ public sealed class Env
     public void RequireGameClosed()
     {
         if (IsGameRunning()) throw new UserError(T("Close DataCenter Tycoon first. Nothing was changed."));
+    }
+
+    /// <summary>Before the ModKit folder is replaced, moved or deleted. Otherwise Windows stops halfway with "access denied".</summary>
+    public void RequireModKitFree(Game g)
+    {
+        RequireGameClosed();
+        if (McpRunningIn(g.Win64) > 0)
+            throw new UserError(T("An AI assistant is using the DCT ModKit, so its folder can't be changed. Close the assistant or turn off its dctmk server, then try again. Nothing was changed."));
     }
 }
 

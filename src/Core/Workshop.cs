@@ -176,10 +176,18 @@ public sealed class Workshop(Env env, Game game, ModFolder mods)
             var (others, game) = (PartsOfOtherMods(mod), GameParts());
             var own = new HashSet<string>();
             foreach (var file in parts) Read(file, "parts", issues, (p, at) => CheckPart(p, at, issues, own, others, game));
-            if (!NeedsPartsKit(dir)) issues.Add(T("mod.json: New parts need \"min_modkit\": \"0.3.0\" or newer."));
+            if (!NeedsKit(dir, "0.3.0")) issues.Add(T("mod.json: New parts need \"min_modkit\": \"0.3.0\" or newer."));
         }
-        if (tweaks.Length + patches.Length + parts.Length == 0 && !mod.HasScript)
-            issues.Add(T("The mod does nothing yet. Add tweaks, patches, parts or a main.lua."));
+        var buildables = JsonFiles(dir, "buildables");
+        if (buildables.Length > 0)
+        {
+            var (others, game) = (BuildablesOfOtherMods(mod), GameBuildables());
+            var own = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var file in buildables) Read(file, "buildables", issues, (b, at) => CheckBuildable(b, at, dir, issues, own, others, game));
+            if (!NeedsKit(dir, "0.6.0")) issues.Add(T("mod.json: New buildables need \"min_modkit\": \"0.6.0\" or newer."));
+        }
+        if (tweaks.Length + patches.Length + parts.Length + buildables.Length == 0 && !mod.HasScript)
+            issues.Add(T("The mod does nothing yet. Add tweaks, patches, parts, buildables or a main.lua."));
         return issues;
     }
 
@@ -197,7 +205,7 @@ public sealed class Workshop(Env env, Game game, ModFolder mods)
                 issues.Add(F($"{name}: The list \"{list}\" is missing."));
                 return;
             }
-            if (list == "parts" && items.GetArrayLength() == 0) issues.Add(F($"{name}: The list \"{list}\" is empty."));
+            if (list is "parts" or "buildables" && items.GetArrayLength() == 0) issues.Add(F($"{name}: The list \"{list}\" is empty."));
             var i = 0;
             foreach (var item in items.EnumerateArray()) each(item, F($"{name}, entry {++i}"));
         }
@@ -287,10 +295,86 @@ public sealed class Workshop(Env env, Game game, ModFolder mods)
                 issues.Add(whole ? F($"{at}: \"{v.Name}\" must be a whole number from 0.") : F($"{at}: \"{v.Name}\" must be a number from 0."));
     }
 
-    static bool NeedsPartsKit(string dir)
+    static bool NeedsKit(string dir, string version)
     {
         using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, "mod.json")), Util.Lax);
-        return doc.RootElement.Str("min_modkit") is { } min && Util.CompareVersions(min, "0.3.0") >= 0;
+        return doc.RootElement.Str("min_modkit") is { } min && Util.CompareVersions(min, version) >= 0;
+    }
+
+    // The same rules as buildables.lua in the ModKit 0.6.0.
+    static void CheckBuildable(JsonElement b, string at, string dir, List<string> issues, HashSet<string> own, Dictionary<string, string> others, HashSet<string>? game)
+    {
+        if (b.ValueKind != JsonValueKind.Object) { issues.Add(F($"{at}: Must be an object in curly brackets.")); return; }
+        static bool Name(string? s) => s != null && Regex.IsMatch(s, @"^[A-Za-z][A-Za-z0-9_]*\z");
+        var (id, basis) = (b.Str("id"), b.Str("base"));
+        foreach (var (key, value) in new[] { ("id", id), ("base", basis) })
+            if (!Name(value)) issues.Add(F($"{at}: \"{key}\" must look like \"FiberCabinet\", with letters, digits and _."));
+        if (Name(id))
+        {
+            if (!own.Add(id!)) issues.Add(F($"{at}: The id {id} is used twice in this mod."));
+            else if (others.TryGetValue(id!, out var mod)) issues.Add(F($"{at}: The mod {mod} already adds a buildable with the id {id}."));
+            else if (game != null && game.Contains(id!)) issues.Add(F($"{at}: The game already has a buildable with the id {id}."));
+        }
+        if (Name(basis) && game != null && !game.Contains(basis!)) issues.Add(F($"{at}: The buildable {basis} is not in your value list."));
+        foreach (var key in new[] { "name", "description", "category" })
+            if (b.TryGetProperty(key, out var v) ? v.ValueKind != JsonValueKind.String || v.GetString()!.Trim() == "" : key == "name")
+                issues.Add(F($"{at}: \"{key}\" must be a text."));
+        foreach (var (key, low, high, whole) in new[] { ("price", 0d, 1e12, true), ("refund", 0d, 1d, false), ("unlock_level", 1d, 99d, true),
+            ("max_cable_m", 1d, 1000d, true), ("outputs", 1d, 128d, true) })
+            if (b.TryGetProperty(key, out var v) && !(v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out var d) && d >= low && d <= high && (!whole || d == Math.Floor(d))))
+            {
+                var (lo, hi) = (low.ToString("0.###", CultureInfo.InvariantCulture), high.ToString("0.###", CultureInfo.InvariantCulture));
+                issues.Add(whole ? F($"{at}: \"{key}\" must be a whole number from {lo} to {hi}.") : F($"{at}: \"{key}\" must be a number from {lo} to {hi}."));
+            }
+        if (b.TryGetProperty("picture", out var pic))
+        {
+            var file = pic.ValueKind == JsonValueKind.String ? pic.GetString()! : "";
+            if (!Inside(file) || !Regex.IsMatch(file, @"\.(png|jpe?g)\z", RegexOptions.IgnoreCase)) issues.Add(F($"{at}: \"picture\" must be a .png or .jpg file inside the mod folder."));
+            else if (!File.Exists(Path.Combine(dir, file))) issues.Add(F($"{at}: The picture {file} is missing."));
+        }
+        if (!b.TryGetProperty("model", out var model)) return;
+        var obj = model.ValueKind == JsonValueKind.String ? model.GetString() : model.ValueKind == JsonValueKind.Object ? model.Str("file") : null;
+        if (obj == null) { issues.Add(F($"{at}: \"model\" must be a file name or an object with \"file\".")); return; }
+        if (!Inside(obj) || !obj.EndsWith(".obj", StringComparison.OrdinalIgnoreCase)) { issues.Add(F($"{at}: \"model\" must be an .obj file inside the mod folder.")); return; }
+        if (model.ValueKind == JsonValueKind.Object)
+        {
+            if (model.TryGetProperty("up", out var up) && up.ValueKind is not JsonValueKind.String || model.Str("up") is { } u && u is not ("y" or "z"))
+                issues.Add(F($"{at}: The model's \"up\" must be \"y\" or \"z\"."));
+            if (model.TryGetProperty("scale", out var sc) && !(sc.ValueKind == JsonValueKind.Number && sc.GetDouble() is >= 0.001 and <= 100000))
+                issues.Add(F($"{at}: The model's \"scale\" must be a number from 0.001 to 100000."));
+            if (model.TryGetProperty("keep", out var keep) && keep.ValueKind != JsonValueKind.Array)
+                issues.Add(F($"{at}: The model's \"keep\" must be a list of names."));
+        }
+        var path = Path.Combine(dir, obj);
+        if (!File.Exists(path)) { issues.Add(F($"{at}: The model {obj} is missing.")); return; }
+        var lines = File.ReadLines(path).Select(l => l.TrimStart()).ToList();
+        if (!lines.Any(l => l.StartsWith("f "))) issues.Add(F($"{at}: The model {obj} has no faces."));
+        foreach (var mtl in lines.Where(l => l.StartsWith("mtllib ")).Select(l => l[7..].Trim()))
+            if (!File.Exists(Path.Combine(Path.GetDirectoryName(path)!, mtl))) issues.Add(F($"{at}: The model {obj} needs {mtl}, which is missing."));
+    }
+
+    /// <summary>A path inside the mod folder, as the ModKit wants it.</summary>
+    static bool Inside(string file) => file.Trim() != "" && !file.Contains("..") && !Regex.IsMatch(file.Replace('\\', '/'), @"^(/|[A-Za-z]:)");
+
+    /// <summary>Buildable ids of the other installed mods with the name of their mod.</summary>
+    Dictionary<string, string> BuildablesOfOtherMods(Mod mod)
+    {
+        var all = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var m in mods.List().Where(m => m.HasBuildables && m.Folder != mod.Folder))
+            foreach (var file in JsonFiles(mods.DirOf(m), "buildables"))
+                Read(file, "buildables", [], (b, _) => { if (b.ValueKind == JsonValueKind.Object && b.Str("id") is { } id) all.TryAdd(id, m.Name); });
+        return all;
+    }
+
+    /// <summary>Names of the game's buildables (DA_Build_*) in the value list, or null if it has none.</summary>
+    HashSet<string>? GameBuildables()
+    {
+        if (!HasDump) return null;
+        var all = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var f in DumpFiles)
+            foreach (Match m in Regex.Matches(File.ReadAllText(f), @"DA_Build_([A-Za-z0-9_]+)\."))
+                all.Add(m.Groups[1].Value);
+        return all.Count > 0 ? all : null;
     }
 
     /// <summary>Part ids of the other installed mods with the name of their mod. Files with mistakes are left out.</summary>
