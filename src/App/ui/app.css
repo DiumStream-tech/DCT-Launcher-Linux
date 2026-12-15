@@ -67,7 +67,7 @@ aside{position:sticky;top:60px;height:calc(100vh - 60px);overflow:auto;display:f
 .profiles .p:hover:enabled{border-color:var(--line3)}
 .profiles .p[aria-current]{border-color:var(--blue);background:var(--unit2)}
 .profiles .tiny{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:4px}
-.dash{min-height:36px;padding:0 8px;border:1px dashed var(--line3);border-radius:6px;background:none;color:var(--soft);font-size:14px}
+.dash{min-height:36px;padding:0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border:1px dashed var(--line3);border-radius:6px;background:none;color:var(--soft);font-size:14px}
 .dash:hover:enabled{border-color:#6b7a86;color:var(--ink)}
 nav{display:flex;flex-direction:column;gap:2px;padding-top:16px;border-top:1px solid var(--line)}
 nav button{display:flex;align-items:center;gap:10px;min-height:40px;padding:0 12px;border:0;border-radius:6px;background:none;color:var(--soft);text-align:left}
@@ -219,6 +219,7 @@ textarea{min-height:110px;padding:10px 12px;resize:vertical;font:13px/1.45 Conso
 .log .err{color:#ffb0b0}
 .check{flex-direction:row;align-items:center;gap:10px;min-height:40px;font-weight:400} .check input{width:20px;height:20px;accent-color:var(--green)}
 
+@media(max-height:760px) and (min-width:861px){aside{gap:12px;padding:14px 16px} .power{padding:10px 12px} .power i{width:42px;height:42px} .power b{font-size:22px} .counts>div{padding:5px 4px} .counts b{font-size:20px} nav{padding-top:10px} nav button{min-height:36px}}
 @media(max-width:1100px){.split{flex-direction:column;align-items:stretch} .detail{flex:none;position:static;max-height:none}}
 @media(max-width:860px){
 #app.shell{grid-template-columns:1fr}

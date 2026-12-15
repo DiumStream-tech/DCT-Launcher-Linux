@@ -1,6 +1,6 @@
-# DCT Launcher
+# ModRack Launcher
 
-A Windows app that gets DataCenter Tycoon ready for mods and manages them. Unofficial community project.
+A Windows app that gets DataCenter Tycoon ready for mods and manages them. Unofficial community project. Formerly called DCT Launcher: the file is still `DCT-Launcher.exe`, and its folders keep the old name.
 
 - Finds the game through Steam and installs UE4SS 4.0.0 and the [DCT ModKit](https://github.com/MajinBarx/DCTModKit)
 - Installs and updates mods from [DCT-Mods](https://github.com/MajinBarx/DCT-Mods) and from approved community projects, or from a ZIP you drop into the window

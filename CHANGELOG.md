@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.0 (not released yet)
+## 1.0.0
 
 - **New name and look:** the launcher is now the **ModRack Launcher**, with a new design where your mods sit in a rack, slot by slot. New icon and the Sofia Sans fonts
 - **Changes wait until you apply them:** turning mods on or off and changing their order collects in a bar at the top. **Apply changes** does all of it at once, with one backup if needed. **Discard** forgets it

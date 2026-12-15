@@ -80,6 +80,14 @@ try
     // Pre-releases
     static string Rel(string tag, bool pre, string repo = "MajinBarx/DCT-Mods", string? sha = null) { var f = tag.StartsWith('v') ? "DCTModKit-" + tag : tag; return $$"""{"tag_name":"{{tag}}","prerelease":{{(pre ? "true" : "false")}},"assets":[{"name":"{{f}}.zip","size":1,"digest":"sha256:{{sha ?? new string('0', 64)}}","browser_download_url":"https://github.com/{{(tag.StartsWith('v') ? "MajinBarx/DCTModKit" : repo)}}/releases/download/x"}]}"""; }
     Ok(Releases.Parse($"[{Rel("v0.3.0", true)},{Rel("v0.2.0", false)},{Rel("v0.1.0", false)}]", Source.Kit, "DCTModKit").Single().Version == "0.2.0", "a newer pre-release is not offered");
+    var movedKit = Rel("v0.6.1", false).Replace("MajinBarx/DCTModKit", "ModworksDCT/DCTModKit");
+    Ok(Releases.Parse($"[{movedKit}]", Source.Kit, "DCTModKit") is [{ Version: "0.6.1", Community: false, Author: "MajinBarx" }],
+        "moved ModKit: downloads under ModworksDCT for MajinBarx/DCTModKit are taken, not as community");
+    Ok(Releases.Parse($"[{Rel("v0.6.1", false).Replace("MajinBarx/DCTModKit", "eve/DCTModKit")}]", Source.Kit, "DCTModKit").Count == 0,
+        "moved ModKit: downloads from a third account are refused");
+    Ok(await new Releases(new Env { DataDir = root + @"\data-kit", DocumentsDir = env.DocumentsDir, SavesDir = env.SavesDir },
+        new FakeNet(new() { ["repos/ModworksDCT/DCTModKit/"] = $"[{movedKit}]" })).ModKit(true) is { Version: "0.6.1", Community: false },
+        "moved ModKit: found under ModworksDCT when the old address is gone");
     Ok(Releases.Parse($"[{Rel("A-v1.0.0", false)},{Rel("A-v2.0.0", true)},{Rel("B-v0.1.0", true)},{Rel("B-v0.2.0", true)}]", Source.Own) is [{ Version: "1.0.0" }, { Version: "0.2.0", Experimental: true }], "a mod with only pre-releases stays available");
     var preOnly = new Releases(new Env { DataDir = root + @"\data3", DocumentsDir = env.DocumentsDir, SavesDir = env.SavesDir }, new Fake($"[{Rel("v0.3.0", true)}]"));
     Ok(await preOnly.ModKit(true) == null, "never installs a ModKit pre-release");
