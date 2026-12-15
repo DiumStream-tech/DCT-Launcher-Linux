@@ -33,6 +33,7 @@ public sealed class Backups(Env env)
         reason.StartsWith("Before allowing ") ? F($"Before allowing {reason["Before allowing ".Length..]}")
         : reason.StartsWith("Before turning off ") ? F($"Before turning off {reason["Before turning off ".Length..]}")
         : reason.StartsWith("Before going back to an older version of ") ? F($"Before going back to an older version of {reason["Before going back to an older version of ".Length..]}")
+        : reason.StartsWith("Before switching to the profile ") ? F($"Before switching to the profile {reason["Before switching to the profile ".Length..]}")
         : reason.StartsWith("Before removing ") ? F($"Before removing {reason["Before removing ".Length..]}") : T(reason);
 
     static Backup? Read(string dir)

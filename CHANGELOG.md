@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.0 (pre-release)
+
+- **Profiles:** keep several sets of mods, for example "Solo" and "Co-op", and switch between them under **My mods**. A profile remembers which mods are on, their order and their settings. Your saves are the same in all profiles
+- A new profile starts as a copy of your current mods or with all mods off
+- If a switch turns off a mod with new hardware parts, the launcher warns you and backs up your saves first
+- Switching never allows code patches. A mod that needs your permission again stays off until you give it
+- Helper scripts that a mod brings in its `tools` folder are no longer copied into the game. Nothing in the game uses them
+
 ## 0.9.0 (pre-release)
 
 - **How the last game went:** after you close the game, the launcher shows which mods reported errors and whether the game crashed. **Copy report** puts your mod list, the versions and the errors into a text for the mod's author, without your user name

@@ -393,6 +393,85 @@ try
     Directory.Delete(game.LuaMods + @"\Foreign", true);
     foreach (var id in new[] { "Backy", "Good" }) mods.Remove(id);
 
+    // Helper scripts in tools/ stay out of the game
+    mods.Install(MakeZip("tools.zip", ("Tooly/mod.json", "{\"id\":\"Tooly\",\"version\":\"1.0.0\"}"), ("Tooly/main.lua", ""), ("Tooly/Tools/build.ps1", "x"), ("Tooly/tools/a/b.js", "x"), ("Tooly/toolsx/keep.txt", "x"), ("Tooly/src/tools/keep.txt", "x")));
+    Ok(!Directory.Exists(Dir("Tooly") + @"\Tools") && File.Exists(Dir("Tooly") + @"\toolsx\keep.txt") && File.Exists(Dir("Tooly") + @"\src\tools\keep.txt") && File.Exists(Dir("Tooly") + @"\main.lua"), "install: leaves out tools/, keeps everything else");
+    mods.Remove("Tooly");
+
+    // Profiles
+    var profiles = new Profiles(env, game, mods, backups);
+    var pfile = game.Mods + @"\profiles.json";
+    void Make(string id, string extra = "", params (string File, string Text)[] files)
+    {
+        foreach (var (f, x) in files.Append(("mod.json", $"{{\"id\":\"{id}\",\"version\":\"1.0.0\"{extra}}}")))
+        { Directory.CreateDirectory(Path.GetDirectoryName(Dir(id) + "/" + f)!); File.WriteAllText(Dir(id) + "/" + f, x); }
+    }
+    string Conf(string id) => File.Exists(Dir(id) + @"\config.json") ? File.ReadAllText(Dir(id) + @"\config.json") : "none";
+    string Ons() => string.Join(",", mods.List().Where(m => m.On && m.Id.StartsWith('P')).Select(m => m.Id));
+    string Id(string name) => profiles.List(mods.List())!.Value.All.Single(p => p.Name == name).Id;
+    Make("PA", "", ("main.lua", "")); Make("PB", "", ("main.lua", "")); Make("PParts", "", ("parts/a.json", "{}")); Make("PCode", "", ("patches/a.json", "{}"), ("main.lua", ""));
+    mods.Approve("PCode");
+    File.WriteAllText(orderFile, "# my group\nPB\nPA\nPParts\n-PCode\n");
+    File.WriteAllText(Dir("PA") + @"\config.json", "{ // mine\n \"speed\": 1 }");
+    Ok(profiles.List(mods.List()) == null && !File.Exists(pfile), "profiles: none at first");
+    var solo = Tree(game.Mods);
+    running = true; Ok(Throws(() => profiles.Create("Co-op", false)).StartsWith("Close") && Tree(game.Mods) == solo, "profiles: not while the game runs"); running = false;
+    Ok(Throws(() => profiles.Create("  ", false)).StartsWith("Give") && Throws(() => profiles.Create("default", false)).StartsWith("There is already") && Throws(() => profiles.Create(new string('x', 41), false)).Contains("40") && !File.Exists(pfile), "profiles: names are checked");
+    Ok(profiles.Create(" Co-op ", false) is { Name: "Co-op", Saved: false, Ask.Count: 0 }, "profiles: the first one");
+    Ok(profiles.List(mods.List()) is { Active: "2", All: [{ Name: "Default" }, { Name: "Co-op" }] }, "profiles: what was there becomes Default");
+    File.Move(pfile, root + @"\p.json"); Ok(Tree(game.Mods) == solo, "profiles: a copy changes nothing in the game"); File.Move(root + @"\p.json", pfile);
+    mods.SetOn("PA", false); mods.SetOn("PCode", true); mods.MoveUp("PA");
+    File.WriteAllText(Dir("PA") + @"\config.json", "{\"speed\":9}"); File.WriteAllText(Dir("PB") + @"\config.json", "{}");
+    var coop = File.ReadAllText(orderFile);
+    var count0 = backups.List().Count;
+    profiles.Switch(Id("Default"));
+    File.Move(pfile, root + @"\p.json"); Ok(Tree(game.Mods) == solo, "profiles: on/off, order, comments and settings come back exactly"); File.Move(root + @"\p.json", pfile);
+    Ok(profiles.Switch(Id("Co-op")) is { Saved: false } && File.ReadAllText(orderFile) == coop && Conf("PA") == "{\"speed\":9}" && Conf("PB") == "{}" && Ons() == "PB,PParts,PCode", "profiles: and the other way round");
+    Ok(backups.List().Count == count0, "profiles: no backup if no parts are lost");
+
+    var onBefore = mods.List().Count(m => m.On);
+    Ok(profiles.Create("Empty", true) is { Saved: true } && Ons() == "" && mods.List().Count(m => m.On) == 0 && Conf("PA") == "{\"speed\":9}", "profiles: can start with all mods off");
+    Ok(backups.List()[0].Reason == "Before switching to the profile Empty", "profiles: saves are backed up before parts go off");
+    Ok(profiles.List(mods.List())!.Value.All.Single(p => p.Name == "Co-op") is { LosesParts.Count: 0 } co && co.On == onBefore, "profiles: shows how many mods are on");
+    Make("PNew", "", ("main.lua", ""));
+    Ok(Ons() == "PNew", "profiles: a new mod is on where it was added");
+    // New game code needs a new permission, in every profile.
+    File.WriteAllText(game.Mods + @"\code_patches.txt", "# none\n");
+    Ok(profiles.Switch(Id("Co-op")) is { Ask: ["PCode"] } && Ons() == "PB,PParts", "profiles: mods without permission and unknown mods stay off");
+    Ok(!File.ReadAllText(game.Mods + @"\code_patches.txt").Contains("PCode"), "profiles: never gives a permission");
+    Ok(profiles.List(mods.List())!.Value.All.Single(p => p.Name == "Empty").LosesParts is ["PParts"], "profiles: knows which mods with parts would go off");
+    File.WriteAllText(orderFile, "PCode\nPB\nPParts\n-PA\n-PNew\n");
+    Ok(mods.Get("PCode").Partial && profiles.Switch(Id("Default")) is { Ask.Count: 0 } && profiles.Switch(Id("Co-op")) is { Ask.Count: 0 } && mods.Get("PCode").Partial, "profiles: what ran without its patches does so again");
+
+    // Removed here, installed again elsewhere
+    File.WriteAllText(Dir("PB") + @"\config.json", "{\"keep\":1}"); profiles.Switch(Id("Default")); profiles.Switch(Id("Co-op"));
+    mods.Remove("PB"); profiles.Switch(Id("Default")); Make("PB", "", ("main.lua", "")); profiles.Switch(Id("Co-op"));
+    Ok(!mods.Get("PB").On && Conf("PB") == "{\"keep\":1}", "profiles: a mod removed in one profile stays off there, its settings are kept");
+
+    // A file in use
+    var mid = Tree(game.Mods);
+    using (File.Open(orderFile, FileMode.Open, FileAccess.Read, FileShare.Read))
+    {
+        var stopped = false;
+        try { profiles.Switch(Id("Default")); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { stopped = true; }
+        Ok(stopped, "profiles: a file in use stops the switch");
+    }
+    foreach (var f in Directory.EnumerateFiles(game.Mods, "*.tmp", SearchOption.AllDirectories)) File.Delete(f);
+    Ok(Tree(game.Mods) == mid, "profiles: and then nothing is changed");
+
+    Ok(Throws(() => profiles.Delete(Id("Co-op"))).StartsWith("Switch") && Throws(() => profiles.Rename(Id("Co-op"), "EMPTY")).StartsWith("There is already"), "profiles: the active one can't be deleted, names stay unique");
+    profiles.Rename(Id("Co-op"), "CO-OP"); profiles.Delete(Id("Empty"));
+    Ok(Tree(game.Mods).Split('\n').Where(l => !l.Contains("profiles.json")).SequenceEqual(mid.Split('\n').Where(l => !l.Contains("profiles.json"))) && profiles.List(mods.List()) is { All: [{ Name: "Default" }, { Name: "CO-OP" }] }, "profiles: rename and delete only touch the list");
+    Ok(Throws(() => profiles.Switch("77")).StartsWith("This profile"), "profiles: unknown profile");
+    File.Copy(pfile, root + @"\p.json", true);
+    foreach (var broken in new[] { "{", "null", "[]", "{\"active\":\"9\",\"profiles\":[]}", "{\"active\":\"1\",\"profiles\":[null]}", "{\"active\":\"1\"}" })
+    {
+        File.WriteAllText(pfile, broken);
+        Ok(Throws(() => profiles.Create("X", false)).Contains("profiles.json") && File.ReadAllText(pfile) == broken, "profiles: a damaged file is named and kept: " + broken);
+    }
+    File.Delete(pfile);
+    foreach (var id in new[] { "PA", "PB", "PParts", "PCode", "PNew" }) mods.Remove(id);
+
     // Language
     var src = Path.Combine(Path.GetDirectoryName(Here())!, "..", "src");
     var used = new HashSet<string>();

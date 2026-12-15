@@ -257,6 +257,65 @@ function updateAll(list) {
   }, ({ off, ask }) => [t("{0} mods updated", list.length), off.length && t("Turn on again: {0}", off.join(", ")), ask.length && t("Allow code patches again: {0}", ask.join(", "))].filter(Boolean).join(". "));
 }
 
+// Profiles -----------------------------------------------------------------------
+const profileNow = () => S.profiles?.all?.find((p) => p.id === S.profiles.active);
+const namesOf = (ids) => ids.map((id) => nameOf(S.mods.find((m) => m.id === id) ?? { id })).join(", ");
+const profileDone = (r) => [r.saved ? t("Profile {0} is active. Saves backed up.", r.name) : t("Profile {0} is active.", r.name), r.ask.length && t("Allow code patches again: {0}", namesOf(r.ask))].filter(Boolean).join(" ");
+function useProfile(id) {
+  const p = S.profiles.all.find((x) => x.id === id), go = () => act(() => call("profileUse", { profile: id }), profileDone);
+  render(); // The list shows the active profile until the switch is done.
+  if (p.losesParts.length === 0) return go();
+  ask(t("Switch to {0}?", p.name), [
+    t("These mods go off: {0}. They add their own hardware parts. Without them, a save loads these as the normal parts they are based on.", namesOf(p.losesParts)),
+    t("When the game saves after that, the change is permanent. Switching back does not bring the parts back, only a backup does.")],
+  t("Back up saves and switch"), t("Stay here"), go);
+}
+// A dialog with a name. The app checks the name, and a mistake is shown here so that nothing typed is lost.
+function nameDialog(title, value, yes, send, done, ...more) {
+  const box = h("input", { type: "text", value, maxlength: 40, spellcheck: "false", autofocus: true, placeholder: t("for example Co-op"), "aria-describedby": "nameerror", oninput: () => { error.textContent = ""; } });
+  const error = h("p.bad", { id: "nameerror", role: "alert" }), ok = h("button.btn", { type: "submit" }, yes);
+  dialog(false, title, h("form", { onsubmit: async (e) => {
+    e.preventDefault();
+    if (ui.busy) return;
+    ui.busy = ok.disabled = true;
+    let result;
+    try { result = await send(box.value); } catch (x) { error.textContent = x.message; box.focus(); return; } finally { ui.busy = ok.disabled = false; }
+    close(); say(done(result));
+    load().catch((x) => say(x.message, true));
+  } }, h("label", {}, t("Name"), box), error, more, h("div.row", {}, ok, h("button.alt", { type: "button", onclick: close }, t("Cancel")))));
+  box.select();
+}
+function newProfile() {
+  let allOff = false;
+  const parts = S.mods.some((m) => m.on && m.hasParts) && h("p", { hidden: true }, t("Some of your mods add hardware parts. Without them, these become normal parts in your saves as soon as the game saves. Your saves are backed up first."));
+  const kinds = [[false, t("My current mods"), t("The same mods, order and settings as now")], [true, t("All mods off"), t("Turn on only what you want")]].map(([value, label, hint]) =>
+    h("button.kind", { type: "button", "aria-pressed": String(!value), onclick: () => {
+      allOff = value;
+      kinds.forEach((k, i) => k.setAttribute("aria-pressed", String((i === 1) === value)));
+      if (parts) parts.hidden = !value;
+    } }, h("b", {}, label), h("span", {}, hint)));
+  nameDialog(t("New profile"), "", t("Create profile"), (name) => call("profileNew", { name, allOff }), profileDone,
+    h("b", {}, t("Start with")), kinds, parts,
+    h("p", {}, t("A profile remembers which mods are on, their order and their settings. Changes always belong to the profile you are using.") + (profileNow() ? "" : " " + t("What you use now is kept as the profile {0}.", t("Default")))),
+    h("p", {}, t("Your saves are the same in all profiles.")));
+}
+const modsOn = (n) => (n === 0 ? t("No mods on") : n === 1 ? t("1 mod on") : t("{0} mods on", n));
+function manageProfiles() {
+  dialog(false, t("Profiles"), S.profiles.all.map((p) => h("div.set", {}, h("div", {}, h("h3", {}, p.name), h("p", {}, modsOn(p.on))),
+    p.id === S.profiles.active && h("span.tag", {}, t("In use")),
+    h("button.alt", { type: "button", "aria-label": t("Rename {0}", p.name), onclick: () => nameDialog(t("Rename {0}", p.name), p.name, t("Save name"), (name) => call("profileRename", { profile: p.id, name }), (name) => t("Profile renamed to {0}", name)) }, t("Rename")),
+    p.id !== S.profiles.active && h("button.alt.bad", { type: "button", "aria-label": t("Delete {0}", p.name), onclick: () => ask(t("Delete {0}?", p.name), [t("Only this choice of mods and its settings are deleted. Your mods and saves stay.")],
+      t("Delete profile"), t("Cancel"), () => act(() => call("profileDelete", { profile: p.id }), t("Profile {0} deleted", p.name))) }, t("Delete")))),
+  h("div.row", {}, h("button.btn", { type: "button", autofocus: true, onclick: close }, t("Close"))));
+}
+function profileBar() {
+  const off = { disabled: ui.busy || S.running }, now = profileNow();
+  if (S.profiles?.problem) return h("div.note", {}, h("p", {}, S.profiles.problem), btn("alt", t("Open folder"), () => run("open", { what: "mods" })));
+  return now && h("div.note.profile", {}, h("label", {}, t("Profile"), h("select", { ...off, "data-k": "profile", onchange: (e) => useProfile(e.target.value) },
+    S.profiles.all.map((p) => h("option", { value: p.id, selected: p === now }, p.name)))),
+    btn("link", t("Manage profiles"), manageProfiles, { ...off, "data-k": "profiles" }), btn("alt", t("New profile"), newProfile, { ...off, "data-k": "newprofile" }));
+}
+
 // Pages --------------------------------------------------------------------------
 const head = (title, text, ...controls) => h("div.head", {}, h("div", {}, h("h1", {}, title), text && h("p.dim", {}, text)), controls);
 const descOf = (m) => (INFO[m.id] ? t(INFO[m.id].desc) : m.description ?? m.summary);
@@ -332,7 +391,9 @@ function pageMods() {
   if (S.mods.length === 0) return [head(t("My mods"), null, choose),
     h("div.empty.box", {}, h("h2", {}, t("You have no mods yet")), h("p", {}, t("Choose one from the list, or drop a ZIP anywhere in this window.")), btn("btn", t("Get mods"), () => go("get")))];
   const ups = S.mods.map(updateOf).filter(Boolean), order = S.mods;
-  return [head(t("My mods"), t("Mods load from top to bottom. To add one, drop its ZIP anywhere in this window."), choose),
+  return [head(t("My mods"), t("Mods load from top to bottom. To add one, drop its ZIP anywhere in this window."),
+    !S.profiles && btn("link", t("New profile"), newProfile, { disabled: ui.busy || S.running, "data-k": "newprofile" }), choose),
+    profileBar(),
     ups.length > 0 && h("div.note.up", {}, h("p", {}, h("b", {}, ups.length === 1 ? t("1 update:") : t("{0} updates:", ups.length)), " " + ups.map((r) => nameOf(r) + " " + r.version).join(", ")),
       btn("btn", ups.length === 1 ? t("Update") : t("Update all"), () => updateAll(ups), { disabled: ui.busy || S.running })),
     modList(order, [["all", t("All"), () => true], ["on", t("On"), (m) => m.on], ["off", t("Off"), (m) => !m.on]], (m) => {
@@ -531,7 +592,7 @@ function sidebar() {
   const item = ([id, label, n]) => h("button", { type: "button", "aria-current": ui.tab === id && "page", "data-k": "n" + id, onclick: () => go(id) }, icon(id), label, n > 0 && h("span", {}, n));
   return h("aside", {}, h("img", { src: "mb.svg", alt: t("MajinBarx MB logo") }),
     h("div.start", {}, btn("play.black", S.running ? t("Running") : t("Play"), () => { run("play"); say(t("Starting DataCenter Tycoon through Steam")); }, { disabled: ui.busy || S.running }),
-      h("div.ready", {}, h("i"), h("p", {}, h("b", {}, on === 0 ? t("No mods on") : on === 1 ? t("1 mod on") : t("{0} mods on", on)), h("span", {}, S.running ? t("The game is running") : t("Ready to play"))))),
+      h("div.ready", {}, h("i"), h("p", {}, h("b", {}, modsOn(on)), profileNow() && h("span.wrap", {}, t("Profile {0}", profileNow().name)), h("span", {}, S.running ? t("The game is running") : t("Ready to play"))))),
     h("nav", { "aria-label": t("Sections") }, [["mods", t("My mods"), S.mods.length], ["get", t("Get mods")], ["saves", t("Saves")]].map(item), h("hr"), [["settings", t("Settings")], ["create", t("Make mods")]].map(item)));
 }
 function render() {

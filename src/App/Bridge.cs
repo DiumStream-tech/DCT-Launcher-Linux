@@ -85,6 +85,7 @@ sealed class Bridge
     ModFolder Mods => new(_env, G);
     Workshop Shop => new(_env, G, Mods);
     Report Report => new(_env, G);
+    Profiles Profiles => new(_env, G, Mods, _backups);
 
     async Task<object?> Run(string cmd, Func<string, string> a, JsonElement m, List<string> files)
     {
@@ -144,6 +145,10 @@ sealed class Bridge
                 return new { mod = Mods.GoBack(a("mod")), safe };
             }
             case "up": Mods.MoveUp(a("mod")); return null;
+            case "profileNew": return Profiles.Create(a("name"), m.GetProperty("allOff").GetBoolean());
+            case "profileUse": return Profiles.Switch(a("profile"));
+            case "profileRename": return Profiles.Rename(a("profile"), a("name"));
+            case "profileDelete": Profiles.Delete(a("profile")); return null;
             case "settings": return Mods.Settings(a("mod"), ForMods);
             case "saveSettings": Mods.SaveSettings(a("mod"), m.GetProperty("values"), ForMods); return null;
             case "remove":
@@ -209,6 +214,9 @@ sealed class Bridge
         _updated = false;
         var kit = Installer.ModKitState(g);
         var mods = Mods.List();
+        object? profiles = null;
+        try { if (Profiles.List(mods) is { } p) profiles = new { active = p.Active, all = p.All }; }
+        catch (UserError e) { profiles = new { problem = e.Message }; } // The mods still work.
         var running = _env.IsGameRunning();
         var run = running ? null : Report.Last(mods);
         return new
@@ -225,6 +233,7 @@ sealed class Bridge
             modkit = kit,
             modkitUpdate = kit.State == "ok" && Util.CompareVersions(kitLatest, kit.Version) > 0 ? kitLatest : "",
             mods,
+            profiles,
             older = Mods.Older(mods).ToDictionary(o => o.Key, o => o.Value.Version),
             store = store.Mods.Select(s => new { s.Id, s.Version, s.Title, s.Summary, s.Experimental, s.Author, s.Repo, s.Community, s.News }),
             missing = store.Missing,

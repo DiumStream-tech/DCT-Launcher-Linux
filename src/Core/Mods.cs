@@ -7,7 +7,7 @@ namespace DctLauncher;
 /// <param name="Partial">On, but its code patches stay off until the player allows them. The ModKit loads the rest of the mod anyway.</param>
 /// <param name="HasParts">Adds hardware parts (ModKit 0.3.0). Without the mod, a save turns them into the part they are based on.</param>
 public sealed record Mod(string Id, string Folder, string Name, string Description, string Version, string Author,
-    bool On, bool ChangesCode, bool Approved, bool HasScript, string Problem, bool Blocked, bool HasSettings = false, bool Partial = false, bool HasParts = false);
+    bool On, bool ChangesCode, bool Approved, bool HasScript, string Problem, bool Blocked, bool HasSettings = false, bool Partial = false, bool HasParts = false, bool OnlyPatches = false);
 
 /// <summary>What a ZIP would install. Shown before anything is copied.</summary>
 public sealed record ModZip(string Id, string Name, string Version, string Author, bool ChangesCode, bool HasScript, string Replaces, bool HasParts = false);
@@ -24,18 +24,21 @@ public sealed class LoadOrder
     readonly string _newLine = "\r\n";
     readonly List<Line> _lines = [];
 
-    public LoadOrder(string modsDir)
+    public LoadOrder(string modsDir) : this(modsDir, Path.Combine(modsDir, "load_order.txt") is var f && File.Exists(f) ? File.ReadAllText(f) : "") { }
+
+    /// <summary>Starts from another text than the one in the file. Save writes it there.</summary>
+    public LoadOrder(string modsDir, string text)
     {
         _file = Path.Combine(modsDir, "load_order.txt");
-        if (!File.Exists(_file))
+        if (text == "")
         {
             _lines.Add(new("# DCT ModKit load order"));
             _lines.Add(new("# One mod id per line, loaded from top to bottom. \"-ModId\" turns a mod off."));
             return;
         }
-        var text = File.ReadAllText(_file);
         if (text.Contains('\n') && !text.Contains("\r\n")) _newLine = "\n";
-        foreach (var raw in File.ReadAllLines(_file))
+        var reader = new StringReader(text);
+        while (reader.ReadLine() is { } raw)
         {
             var l = raw.Trim();
             if (l == "" || l[0] == '#') _lines.Add(new(raw));
@@ -68,7 +71,8 @@ public sealed class LoadOrder
         (_lines[i], _lines[j]) = (_lines[j], _lines[i]);
     }
 
-    public void Save() => Util.WriteText(_file, string.Concat(_lines.Select(x => x.Raw + _newLine)));
+    public string Text => string.Concat(_lines.Select(x => x.Raw + _newLine));
+    public void Save() => Util.WriteText(_file, Text);
 }
 
 public sealed partial class ModFolder(Env env, Game game)
@@ -77,6 +81,7 @@ public sealed partial class ModFolder(Env env, Game game)
     string ApprovalFile => Path.Combine(game.Mods, "code_patches.txt");
 
     [GeneratedRegex("^[A-Za-z0-9_-]+$")] private static partial Regex IdPattern();
+    public static bool IsId(string id) => IdPattern().IsMatch(id);
 
     // Reading ---------------------------------------------------------------------
 
@@ -106,13 +111,14 @@ public sealed partial class ModFolder(Env env, Game game)
                 var script = File.Exists(Path.Combine(dir, m.Str("main") ?? "main.lua"));
                 var allowed = !patches || approved.Contains(id);
                 // Without permission only the patches stay off. A mod that has nothing else does nothing, so it counts as off.
-                var on = order.IsOn(id) && problem == "" && (allowed || script || HasJson(dir, "tweaks") || HasJson(dir, "parts"));
+                var onlyPatches = patches && !script && !HasJson(dir, "tweaks") && !HasJson(dir, "parts");
+                var on = order.IsOn(id) && problem == "" && (allowed || !onlyPatches);
                 var requires = m.TryGetProperty("requires", out var rq) && rq.ValueKind == JsonValueKind.Object
                     ? rq.EnumerateObject().Select(p => p.Name).ToList() : [];
                 found.Add((new Mod(id, folder, m.Str("name") ?? id, Description(m), m.Str("version") ?? "0.0.0",
                     m.Str("author") ?? "", on,
                     patches, approved.Contains(id), script,
-                    problem, problem != "", ModSettings.Parse(m, "en").Count > 0, on && !allowed, HasJson(dir, "parts")), requires));
+                    problem, problem != "", ModSettings.Parse(m, "en").Count > 0, on && !allowed, HasJson(dir, "parts"), onlyPatches), requires));
             }
             catch (Exception e) when (e is JsonException or IOException or InvalidOperationException)
             {
@@ -247,6 +253,9 @@ public sealed partial class ModFolder(Env env, Game game)
         }
     }
 
+    /// <summary>Helper scripts for the mod's author or reviewers. Nothing in the game uses them, so they are not installed.</summary>
+    static bool IsTool(string path) => path.Replace('\\', '/').StartsWith("tools/", StringComparison.OrdinalIgnoreCase);
+
     static (string Prefix, ZipArchiveEntry Manifest) FindMod(ZipArchive zip)
     {
         var found = zip.Entries.Where(e => e.Name == "mod.json" && e.FullName.Count(c => c == '/') <= 2).ToList();
@@ -275,7 +284,8 @@ public sealed partial class ModFolder(Env env, Game game)
             {
                 var (prefix, _) = FindMod(zip);
                 long total = 0;
-                foreach (var e in zip.Entries.Where(e => e.Name != "" && e.FullName.StartsWith(prefix, StringComparison.Ordinal)))
+                foreach (var e in zip.Entries.Where(e => e.Name != "" && e.FullName.StartsWith(prefix, StringComparison.Ordinal)
+                    && !IsTool(e.FullName[prefix.Length..])))
                 {
                     if ((total += e.Length) > MaxUnpacked) throw new UserError(T("This mod is unusually large and was not installed."));
                     var file = Installer.SafePath(staging, e.FullName[prefix.Length..]);
