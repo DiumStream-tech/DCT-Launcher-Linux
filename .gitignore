@@ -2,3 +2,4 @@ bin/
 obj/
 dist/
 .vs/
+publish/*

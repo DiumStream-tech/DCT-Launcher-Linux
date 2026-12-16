@@ -1,91 +1,134 @@
-# ModRack Launcher
+# ModRack Launcher for Linux
 
-> [!IMPORTANT]
-> **Unofficial and independent fork:** This repository is an unofficial fork of [ModworksDCT/DCT-Launcher](https://github.com/ModworksDCT/DCT-Launcher). It is an independent project and is not affiliated with, endorsed by, or maintained by the original project's developers. This fork has its own development and release schedule, and may be discontinued or stop receiving updates at any time without notice. For the original project, visit the [official repository](https://github.com/ModworksDCT/DCT-Launcher).
+An unofficial, independent Linux launcher for **DataCenter Tycoon**. It helps install and manage UE4SS, the DCT ModKit, and game mods.
 
-A Windows app that gets DataCenter Tycoon ready for mods and manages them. Unofficial community project. Up to version 0.10 it was called DCT Launcher.
+This project is an independent community fork of [ModworksDCT/DCT-Launcher](https://github.com/ModworksDCT/DCT-Launcher). It has its own Linux-focused development and release schedule and is not affiliated with or endorsed by the original project's developers.
 
-- Finds the game through Steam and installs UE4SS 4.0.0 and the [DCT ModKit](https://github.com/ModworksDCT/DCTModKit)
-- Installs and updates mods from [DCT-Mods](https://github.com/ModworksDCT/DCT-Mods) and from approved community projects, or from a ZIP you drop into the window
-- Turns mods on and off, changes their order and removes them. Changes wait until you apply them
-- Installs the mods a mod needs along with it
-- Keeps several profiles of mods with their own settings, for example "Solo" and "Co-op", and shares them as a code
-- Shows errors after a game and copies a report for the mod's author
-- Goes back to the version of a mod you had before an update
-- Removes all mods and tools in one step, and brings them back if you want
-- Backs up and restores your saves, also once a day when you play
-- Shows the log of the DCT ModKit and your mods
+## Features
+
+- Detects DataCenter Tycoon in Steam libraries, including supported native and Flatpak Steam locations.
+- Installs, repairs, and removes UE4SS and the DCT ModKit.
+- Installs and updates mods from DCT-Mods, approved community projects, or a ZIP archive.
+- Enables and disables mods, changes load order, and applies or discards pending changes.
+- Installs required dependencies declared by mods.
+- Manages multiple mod profiles and allows profiles to be shared using a code.
+- Backs up and restores game saves.
+- Displays DCT ModKit and mod logs and prepares diagnostic reports.
+- Supports mod settings, validation, and reverting to a previous mod version.
+- Checks for Linux launcher updates, verifies downloaded release assets, and installs updates.
 
 ## Download
 
-This is an early version. Back up your saves before you rely on it.
+Download the latest Linux x64 release from the [GitHub Releases page](https://github.com/DiumStream-tech/DCT-Launcher-Linux/releases).
 
-1. Download `ModRack-Launcher.exe` from the [latest release](https://github.com/ModworksDCT/DCT-Launcher/releases).
-2. Start it. No installation is needed, and you can put the file anywhere.
-3. Choose **Install mod support**, then pick mods under **Get mods**.
+The release contains:
 
-Needs 64-bit Windows 10 or 11 and the Steam version of DataCenter Tycoon.
+- `ModRack-Launcher-linux-x64.tar.gz` — Linux x64 application package.
+- `ModRack-Launcher-linux-x64.tar.gz.sha256` — SHA-256 checksum for the package.
 
-The app is not signed, so Windows may show "Windows protected your PC". Compare the checksum on the release page
-first, or build the app yourself. Then choose **More info** and **Run anyway**.
+Extract the archive into a directory owned by your user, then launch `ModRack-Launcher`. The application needs write access to its installation directory to install self-updates.
+
+## Requirements
+
+- 64-bit Linux.
+- .NET 10 runtime.
+- GTK 3 and WebKitGTK 4.1 runtime libraries.
+- Steam version of DataCenter Tycoon.
+- Steam with Proton configured for the game.
+
+### Bazzite
+
+Install the build and runtime dependencies:
+
+```bash
+sudo rpm-ostree install dotnet-sdk-10.0 gtk3 webkit2gtk4.1 zenity wl-clipboard xdg-utils
+systemctl reboot
+```
+
+On KDE, `kdialog` can be used for desktop dialogs. For clipboard support under X11, install `xclip` or `xsel`.
+
+## Build from source
+
+Requires the .NET 10 SDK and the Linux desktop development dependencies.
+
+```bash
+chmod +x build.sh
+./build.sh
+```
+
+The published application is created at:
+
+```text
+publish/linux-x64/ModRack-Launcher
+```
+
+Launch it with:
+
+```bash
+./publish/linux-x64/ModRack-Launcher
+```
+
+To create the Linux release archive and its checksum locally:
+
+```bash
+./build.sh --package
+```
+
+The package is written to `dist/`.
+
+## Steam and Proton
+
+- Steam libraries are discovered from supported native and Flatpak locations and `libraryfolders.vdf`.
+- The game runs as a Windows title through Steam/Proton.
+- Save paths are resolved through the game's Proton prefix (`steamapps/compatdata/5458740/pfx`).
+- UE4SS and DCT ModKit behavior can vary between Proton versions. Their compatibility has not been validated on every Proton release. Back up your saves before installing or changing mod support.
 
 ## Updates
 
-From version 0.4.0 on, the launcher tells you when a new version is available. **Update launcher** downloads it from
-GitHub, compares the checksum, replaces the old file and starts again. Nothing is updated without your click, and if
-something goes wrong, you keep your current version. Older launchers have to be replaced by hand once.
+The Linux launcher checks releases from this repository:
 
-## Community mods
+`DiumStream-tech/DCT-Launcher-Linux`
 
-**Get mods** also shows mods from the community projects in [sources.json](https://github.com/ModworksDCT/DCT-Mods/blob/main/sources.json).
-They are marked with "Community" and the author's name. A project is reviewed before it is added, but its later
-versions are not reviewed one by one. Mods can run their own code on your PC, so only install mods from people you trust.
+When an update is available, the launcher downloads the Linux x64 archive, verifies its SHA-256 checksum, stages the new files, and replaces the installed application after the running process exits.
 
-Want your mods in the launcher? See [how to add your repo](https://github.com/ModworksDCT/DCT-Mods/blob/main/CONTRIBUTING.md).
+Self-updates require the published Linux apphost to be installed in a writable directory. Builds launched through `dotnet run`, or installations in read-only system directories, may need to be updated manually.
+
+## Community mods and safety
+
+Community projects are listed through the approved sources configuration. Review a mod's source and author before installing it: mods can execute code on your computer.
+
+Downloads are checked against their published SHA-256 checksums. The launcher avoids changing game files while the game is running. Back up your saves before installing or removing mod support.
 
 ## Language
 
-The launcher speaks English and German. It starts in the language of Windows, and you can change that under **Settings**.
-Mods show their descriptions and settings in your language if their authors added it, otherwise in English.
+The launcher currently includes the languages provided by its language resources. Mod descriptions and settings use the available translation supplied by each mod, with English text as the fallback.
 
-To add a language, copy [de.json](src/Core/lang/de.json) to a file named after the language code, such as `fr.json`,
-and translate the right side. The tests report missing texts.
+## What the launcher changes
 
-## Mod settings
-
-Mods can offer settings, such as the language or a key. Choose a mod under **My mods** to see them. Changes are saved at once.
-Modders describe them in `mod.json`: see [Settings for players](https://github.com/ModworksDCT/DCTModKit#settings-for-players).
-
-## What it changes
-
-| Where | What |
+| Location | Purpose |
 |---|---|
-| `AITycoon\Binaries\Win64` | UE4SS (`dwmapi.dll`, `ue4ss\`) and the DCT ModKit |
-| `DCTMods` | Mods, `load_order.txt`, `code_patches.txt`, `profiles.json` |
-| `Documents\ModRack Launcher` | Backups, removed and replaced mods, copies from **Remove everything** |
-| `%LOCALAPPDATA%\ModRack Launcher` | Downloads and settings |
+| `AITycoon/Binaries/Win64` | UE4SS and DCT ModKit files |
+| `DCTMods` | Installed mods, load order, code-patch permissions, and profiles |
+| User documents directory / `ModRack Launcher` | Backups, removed mods, and recovery copies |
+| XDG data directory / `ModRack Launcher` | Launcher settings and downloaded files |
 
-- Original game files are never changed. Saves are only written when you restore a backup.
-- Nothing is changed while the game runs.
-- Downloads come from GitHub and are only used if their SHA-256 checksum matches.
-- Mods that change game code stay off until you allow them. Your saves are backed up first.
-- The only connections are to GitHub, plus those of the Microsoft WebView2 component that draws the window.
+The exact user-data locations follow the Linux desktop environment's XDG directory settings.
 
-## Build
+## GitHub Actions releases
 
-Needs the .NET 10 SDK.
+- `.github/workflows/linux-ci.yml` builds the Linux application on pushes and pull requests to `main`.
+- `.github/workflows/linux-release.yml` builds and publishes a GitHub Release when a semantic version tag such as `v1.0.1` is pushed.
+- The release workflow uploads `ModRack-Launcher-linux-x64.tar.gz` and its `.sha256` sidecar.
 
-```powershell
-.\build.ps1
-dotnet run --project tests
+To publish a release:
+
+```bash
+git tag v1.0.1
+git push origin v1.0.1
 ```
 
-The tests use a made-up game folder in your temp directory and real downloads.
-To try the app without touching the real game: `ModRack-Launcher.exe --game <folder> --data <folder>`.
-Add `--sources <file>` to use a local `sources.json` instead of the published one.
-
-The fonts Sofia Sans and Sofia Sans Condensed are licensed under the [SIL Open Font License](src/App/ui/OFL.txt).
+GitHub Actions then builds the Linux package and creates the release.
 
 ## License
 
-[MIT](LICENSE). Components inside the app: [third-party notices](THIRD-PARTY-NOTICES.md).
+[MIT](LICENSE). Third-party component notices are available in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
