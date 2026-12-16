@@ -1,8 +1,9 @@
 # Changelog
 
-## Next version
+## 1.0.1
 
 - **Changelog** opens a window with what changed in every version of a mod, with the date and an Experimental or Installed mark. Before, the versions were squeezed into the side panel
+- The launcher, the DCT ModKit and the mods now live in the GitHub organization **ModworksDCT**. The launcher looks there first, and the links in the app and the README point there
 
 ## 1.0.0
 
