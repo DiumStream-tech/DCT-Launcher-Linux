@@ -368,6 +368,9 @@ try
     Ok(Releases.Changes("Text.\n\nUpdate;\n\nNow with repeaters.\n") is ["Now with repeaters."] && Releases.Changes("A mod.\n\n**Status:** new and tested.\n- x").Count == 0, "news: a plain title works, a text without changes gives nothing");
     static string Note(string version, string body, bool pre = false) => Rel("A-v" + version, pre)[..^1] + ",\"body\":" + System.Text.Json.JsonSerializer.Serialize(body) + "}";
     Ok(Releases.Parse($"[{Note("2.0.0", "**New**\n- c", true)},{Note("1.9.0", "**New**\n- a")},{Note("1.10.0", "**New**\n- b")}]", Source.Own).Single() is { Version: "1.10.0", News: [{ Version: "1.10.0", Lines: ["- b"] }, { Version: "1.9.0" }] }, "news: all versions up to the offered one, newest first");
+    Ok(Releases.Parse($"[{Note("1.1.0", "**New**\n- b")[..^1]},\"published_at\":\"2026-12-14T10:00:00Z\"}},{Note("1.0.0", "**New**\n- a", true)}]", Source.Own).Single().News
+        is [{ Version: "1.1.0", Experimental: false } n1, { Version: "1.0.0", Experimental: true, Published.Year: 1 }] && n1.Published == new DateTime(2026, 12, 14, 10, 0, 0, DateTimeKind.Utc),
+        "news: each version knows when it came out and whether it is experimental");
 
     // Going back to an older version
     string Dir(string id) => game.Mods + "\\" + id;

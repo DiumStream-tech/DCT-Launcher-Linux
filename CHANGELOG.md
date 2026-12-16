@@ -1,5 +1,9 @@
 # Changelog
 
+## Next version
+
+- **Changelog** opens a window with what changed in every version of a mod, with the date and an Experimental or Installed mark. Before, the versions were squeezed into the side panel
+
 ## 1.0.0
 
 - **New name and look:** the launcher is now the **ModRack Launcher**, with a new design where your mods sit in a rack, slot by slot. New icon and the Sofia Sans fonts

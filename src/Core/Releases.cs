@@ -17,8 +17,8 @@ public sealed record Release(string Id, string Version, string Title, string Sum
     public IReadOnlyList<string> Builds { get; init; } = [];
 }
 
-/// <summary>What a release text says about its changes. Lines that start with "- " are a list.</summary>
-public sealed record News(string Version, List<string> Lines);
+/// <summary>What a release text says about its changes. Lines that start with "- " are a list. Published: when the release came out, or default.</summary>
+public sealed record News(string Version, List<string> Lines, DateTime Published = default, bool Experimental = false);
 
 /// <summary>A GitHub repo with mods. Mods: the only ids it may offer, or null for our own repos.</summary>
 public sealed record Source(string Repo, string Author, IReadOnlyList<string>? Mods = null)
@@ -263,8 +263,9 @@ public sealed partial class Releases
                 if (a.Str("name") != (asset ?? $"{id}-v{version}.zip") || !Regex.IsMatch(digest, @"^sha256:[0-9a-fA-F]{64}\z") ||
                     !source.Holds(url, "releases/download/")) continue;
                 if (!news.TryGetValue(id, out var all)) news[id] = all = [];
-                all.Add(new News(version, Changes(r.Str("body") ?? "")));
                 var pre = r.TryGetProperty("prerelease", out var p) && p.ValueKind == JsonValueKind.True;
+                var published = r.TryGetProperty("published_at", out var at) && at.ValueKind == JsonValueKind.String && at.TryGetDateTime(out var t) ? t.ToUniversalTime() : default;
+                all.Add(new News(version, Changes(r.Str("body") ?? ""), published, pre));
                 if (best.TryGetValue(id, out var old) &&
                     (old.Experimental == pre ? Util.CompareVersions(old.Version, version) >= 0 : pre)) continue;
                 var title = Regex.Replace(r.Str("name") ?? id, @"\s*[-–]?\s*v?\d+\.\d+(\.\d+)?.*$", "").Trim();
@@ -272,7 +273,7 @@ public sealed partial class Releases
                     pre, url, digest[7..].ToLowerInvariant(), a.GetProperty("size").GetInt64(), r.Str("html_url") ?? "",
                     source.Repo, source.Author, source.Community)
                 {
-                    Published = r.TryGetProperty("published_at", out var at) && at.ValueKind == JsonValueKind.String && at.TryGetDateTime(out var t) ? t.ToUniversalTime() : default,
+                    Published = published,
                     Builds = Builds(r.Str("body") ?? ""),
                 };
             }

@@ -509,18 +509,38 @@ function runNote() {
   return h("div.note.bad", {}, h("p", {}, [S.run.crashed && t("The game crashed last time."), what].filter(Boolean).join(" ")),
     btn("link", t("Hide"), () => act(() => call("hideReport", { run: S.run.id })), { "data-k": "hiderun" }), btn("btn", t("Show details"), showRun, { "data-k": "run" }));
 }
+// Lines of a release text: "- " starts a list item, anything else is a paragraph.
+function changeList(lines) {
+  const out = [];
+  for (const line of lines) {
+    if (!line.startsWith("- ")) { out.push(h("p", {}, line)); continue; }
+    if (out.at(-1)?.tagName !== "UL") out.push(h("ul", {}));
+    out.at(-1).append(h("li", {}, line.slice(2)));
+  }
+  return out;
+}
 // The changes of all versions between the installed one and the new one.
 function newsOf(m, up) {
   const news = (up.news ?? []).filter((n) => newer(n.version, m.version) && n.lines.length > 0);
-  return h("section", {}, news.length === 0 ? h("p.dim", {}, t("The author has not written what changed in {0}.", up.version)) : news.map((n) => {
-    const out = [h("h3", {}, t("New in {0}", n.version))];
-    for (const line of n.lines) {
-      if (!line.startsWith("- ")) { out.push(h("p", {}, line)); continue; }
-      if (out.at(-1).tagName !== "UL") out.push(h("ul", {}));
-      out.at(-1).append(h("li", {}, line.slice(2)));
-    }
-    return out;
-  }), h("button.link", { type: "button", onclick: () => run("open", { what: "page", mod: m.id }) }, t("View on GitHub")));
+  return h("section", {}, news.length === 0 ? h("p.dim", {}, t("The author has not written what changed in {0}.", up.version))
+    : news.map((n) => [h("h3", {}, t("New in {0}", n.version)), changeList(n.lines)]),
+  h("button.link", { type: "button", onclick: () => run("open", { what: "page", mod: m.id }) }, t("View on GitHub")));
+}
+const released = (n) => (n.published && new Date(n.published).getFullYear() > 2000 ? new Date(n.published).toLocaleDateString(locale(), { day: "numeric", month: "long", year: "numeric" }) : "");
+// Every version with what its author wrote, newest first.
+function showChangelog(r) {
+  const have = S.mods.find((m) => m.id === r.id)?.version;
+  dialog(false, t("Changelog of {0}", nameOf(r)),
+    h("div.clog", {}, r.news.map((n) => h("section", {},
+      h("div.vhead", {}, h("h3", {}, t("Version {0}", n.version)), n.experimental && h("span.tag.warn", {}, t("Experimental")),
+        have === n.version && h("span.tag.ok", {}, t("Installed")), h("span.dim", {}, released(n))),
+      n.lines.length > 0 ? changeList(n.lines) : h("p.dim", {}, t("The author has not written what changed in {0}.", n.version))))),
+    h("div.row", {}, h("button.btn", { type: "button", onclick: close }, t("Close")),
+      h("button.alt", { type: "button", onclick: () => run("open", { what: "page", mod: r.id }) }, t("View on GitHub"))));
+  // Start at the newest version, not at the buttons below.
+  const d = $("dialog");
+  d.scrollTop = 0;
+  d.querySelector(".row button").focus({ preventScroll: true });
 }
 function bars(id) {
   const b = INFO[id]?.bar;
@@ -616,6 +636,7 @@ function modDetails(m) {
       btn("btn", t("Load later"), () => move(m, 1), { disabled: locked() || i >= order.length - 1, "data-k": "later" })),
     h("div.row", {}, btn("alt", t("Open folder"), () => run("open", { what: "mod", mod: m.id })),
       r && btn("alt", t("View on GitHub"), () => run("open", { what: "page", mod: m.id })),
+      r?.news?.length > 0 && btn("alt", t("Changelog"), () => showChangelog(r)),
       S.older[m.id] && btn("alt", t("Go back to {0}", S.older[m.id]), () => goBack(m), { ...off, "data-k": "back" }),
       btn("alt.bad", t("Remove"), () => removeMod(m), off))];
 }
@@ -665,7 +686,9 @@ function storeDetails(r) {
     f ? h("div.box" + (f.ok ? ".ok" : ".warn"), {}, h("b", {}, f.text), !f.ok && h("p", {}, t("You play build {0}. It may still work, the author has not said.", S.gameBuild)))
       : S.gameBuild && h("p.dim.small", {}, t("The author has not said which game build it was tested with.")),
     r.community && h("div.box.info", {}, h("b", {}, t("Community mod")), h("p", {}, t("Community mod: it can run its own code on your PC when the game starts. Only install mods from people you trust."))),
-    r.news?.length > 0 && h("section", {}, h("h3", {}, t("Versions")), h("div.lines", {}, r.news.slice(0, 5).map((n) => h("div", {}, h("b", {}, n.version), h("span", {}, (n.lines[0] ?? "").replace(/^- /, "")))))),
+    r.news?.length > 0 && h("section", {}, h("h3", {}, t("Versions")),
+      h("div.vers", {}, r.news.slice(0, 3).map((n) => h("div", {}, h("b", {}, n.version), h("span", {}, released(n))))),
+      btn("link", t("Show changelog"), () => showChangelog(r), { "data-k": "log" + r.id })),
     h("div.row", {}, have && !up ? h("span.tag.ok", {}, t("Installed")) : btn(up ? "btn" : "go", up ? t("Update to {0}", r.version) : t("Install"), () => installMod(r), { disabled: locked(), "data-k": "d" + r.id }),
       h("button.alt", { type: "button", onclick: () => run("open", { what: "page", mod: r.id }) }, t("View on GitHub"))),
     up && newsOf(have, r)];
