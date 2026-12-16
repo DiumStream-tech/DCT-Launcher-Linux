@@ -150,6 +150,20 @@ The package is written to `dist/`.
 
 ## Steam and Proton
 
+**Required Steam launch option for mods on Linux:** to make the UE4SS / DCT ModKit mods load correctly through Proton, set the following launch option for DataCenter Tycoon:
+
+```text
+WINEDLLOVERRIDES="dwmapi=n,b" %command%
+```
+
+To set it:
+
+1. Open Steam and go to your Library.
+2. Right-click **DataCenter Tycoon**, then select **Properties**.
+3. In **General**, find **Launch Options**.
+4. Paste the exact line above. Do not remove `%command%`.
+5. Close the Properties window and launch the game through Steam.
+
 - Steam libraries are discovered from supported native and Flatpak locations and `libraryfolders.vdf`.
 - The game runs as a Windows title through Steam/Proton.
 - Save paths are resolved through the game's Proton prefix (`steamapps/compatdata/5458740/pfx`).
