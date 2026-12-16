@@ -1,5 +1,8 @@
 # ModRack Launcher
 
+> [!IMPORTANT]
+> **Unofficial and independent fork:** This repository is an unofficial fork of [ModworksDCT/DCT-Launcher](https://github.com/ModworksDCT/DCT-Launcher). It is an independent project and is not affiliated with, endorsed by, or maintained by the original project's developers. This fork has its own development and release schedule, and may be discontinued or stop receiving updates at any time without notice. For the original project, visit the [official repository](https://github.com/ModworksDCT/DCT-Launcher).
+
 A Windows app that gets DataCenter Tycoon ready for mods and manages them. Unofficial community project. Up to version 0.10 it was called DCT Launcher.
 
 - Finds the game through Steam and installs UE4SS 4.0.0 and the [DCT ModKit](https://github.com/ModworksDCT/DCTModKit)
