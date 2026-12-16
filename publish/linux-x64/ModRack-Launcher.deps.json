@@ -1,0 +1,73 @@
+{
+  "runtimeTarget": {
+    "name": ".NETCoreApp,Version=v10.0/linux-x64",
+    "signature": ""
+  },
+  "compilationOptions": {},
+  "targets": {
+    ".NETCoreApp,Version=v10.0": {},
+    ".NETCoreApp,Version=v10.0/linux-x64": {
+      "ModRack-Launcher/1.0.1": {
+        "dependencies": {
+          "Photino.NET": "4.0.16",
+          "DctLauncher.CoreLinux": "1.0.0.0"
+        },
+        "runtime": {
+          "ModRack-Launcher.dll": {}
+        }
+      },
+      "Photino.Native/4.0.22": {
+        "native": {
+          "runtimes/linux-x64/native/Photino.Native.so": {
+            "fileVersion": "0.0.0.0"
+          }
+        }
+      },
+      "Photino.NET/4.0.16": {
+        "dependencies": {
+          "Photino.Native": "4.0.22"
+        },
+        "runtime": {
+          "lib/net9.0/Photino.NET.dll": {
+            "assemblyVersion": "4.0.16.0",
+            "fileVersion": "4.0.16.0"
+          }
+        }
+      },
+      "DctLauncher.CoreLinux/1.0.0.0": {
+        "runtime": {
+          "DctLauncher.CoreLinux.dll": {
+            "assemblyVersion": "1.0.0.0",
+            "fileVersion": "1.0.0.0"
+          }
+        }
+      }
+    }
+  },
+  "libraries": {
+    "ModRack-Launcher/1.0.1": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "Photino.Native/4.0.22": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-VIHipEOe4CZ7HElZE8zTwcvANOsCZ2yak/4nQ4LXzjdlwIjdbY8htmHfNR6rRPgWlCfTfT349GCa6V6Id2/Xyg==",
+      "path": "photino.native/4.0.22",
+      "hashPath": "photino.native.4.0.22.nupkg.sha512"
+    },
+    "Photino.NET/4.0.16": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-2oTFsxt8XpLlVvtChlBD8HzLw6MgfHF+DQ4aLEDfgc4GbYjumEywB1JMfWDChm2Whfkr4ZF7DV2deRrpitiBcw==",
+      "path": "photino.net/4.0.16",
+      "hashPath": "photino.net.4.0.16.nupkg.sha512"
+    },
+    "DctLauncher.CoreLinux/1.0.0.0": {
+      "type": "reference",
+      "serviceable": false,
+      "sha512": ""
+    }
+  }
+}
