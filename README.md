@@ -17,35 +17,107 @@ This project is an independent community fork of [ModworksDCT/DCT-Launcher](http
 - Supports mod settings, validation, and reverting to a previous mod version.
 - Checks for Linux launcher updates, verifies downloaded release assets, and installs updates.
 
+## Linux compatibility
+
+ModRack Launcher targets **64-bit Linux desktops using the x86-64 architecture (`linux-x64`)**.
+
+It is designed to run on distributions that provide the required .NET, GTK 3, and WebKitGTK 4.1 runtime libraries. This includes, subject to the availability of those dependencies:
+
+| Distribution family | Examples | Status |
+|---|---|---|
+| Debian-based | Debian, Ubuntu, Linux Mint, Pop!_OS | Expected to work; not individually certified |
+| Fedora-based | Fedora, Bazzite | Expected to work; not individually certified |
+| Arch-based | Arch Linux, Manjaro, EndeavourOS | Expected to work; not individually certified |
+| openSUSE | openSUSE Tumbleweed / Leap | Requires testing |
+
+**Important:** this is a compatibility target, not a claim that every distribution and desktop environment has been tested. Package names, library versions, display servers, and desktop integration can vary. If the application does not start, check that the runtime dependencies below are installed.
+
+### Architecture and desktop requirements
+
+- Supported architecture: x86-64 / AMD64 (`linux-x64`).
+- ARM / ARM64 systems are not supported by the current release.
+- A graphical desktop session is required. This is not a headless/server application.
+- Steam version of DataCenter Tycoon is required.
+- Steam must have Proton configured for the game.
+
 ## Download
 
 Download the latest Linux x64 release from the [GitHub Releases page](https://github.com/DiumStream-tech/DCT-Launcher-Linux/releases).
 
-The release contains:
+The release currently contains:
 
 - `ModRack-Launcher-linux-x64.tar.gz` — Linux x64 application package.
 - `ModRack-Launcher-linux-x64.tar.gz.sha256` — SHA-256 checksum for the package.
 
-Extract the archive into a directory owned by your user, then launch `ModRack-Launcher`. The application needs write access to its installation directory to install self-updates.
+The archive is a portable application bundle, **not** a distribution-specific `.deb` or `.rpm` installer. Extract it and launch `ModRack-Launcher` from a terminal or your file manager. The application needs write access to its installation directory to install self-updates.
+
+Example:
+
+```bash
+mkdir -p "$HOME/Applications/ModRack"
+tar -xzf ModRack-Launcher-linux-x64.tar.gz -C "$HOME/Applications/ModRack"
+cd "$HOME/Applications/ModRack"
+chmod +x ModRack-Launcher
+./ModRack-Launcher
+```
+
+To verify the downloaded archive, run this in the directory containing both release files:
+
+```bash
+sha256sum -c ModRack-Launcher-linux-x64.tar.gz.sha256
+```
 
 ## Requirements
 
-- 64-bit Linux.
+The current release is framework-dependent and requires:
+
 - .NET 10 runtime.
-- GTK 3 and WebKitGTK 4.1 runtime libraries.
-- Steam version of DataCenter Tycoon.
-- Steam with Proton configured for the game.
+- GTK 3 runtime libraries.
+- WebKitGTK 4.1 runtime libraries.
+- A working Linux desktop session and its normal desktop integration utilities.
+
+The GitHub Actions workflow installs development packages on its build runner. Those build dependencies are **not bundled** into the published `.tar.gz`; users must install the runtime libraries on their own system.
+
+### Debian / Ubuntu / Linux Mint / Pop!_OS
+
+Install GTK 3 and WebKitGTK 4.1 runtime libraries using your distribution's package manager. On current Ubuntu releases, the package names are typically:
+
+```bash
+sudo apt update
+sudo apt install libgtk-3-0 libwebkit2gtk-4.1-0 zenity xdg-utils
+```
+
+On Debian and derivative distributions, package names and availability can differ by release. If a package cannot be found, check the package search for your exact distribution version and install the equivalent GTK 3 and WebKitGTK 4.1 runtime packages.
+
+Install the **.NET 10 runtime** using the official instructions for your distribution:
+[Install .NET on Linux](https://learn.microsoft.com/dotnet/core/install/linux).
+
+### Fedora
+
+Install the GTK 3 and WebKitGTK 4.1 runtime packages available for your Fedora release, plus the .NET 10 runtime. Package names can vary by Fedora version:
+
+```bash
+sudo dnf install gtk3 webkit2gtk4.1 zenity xdg-utils
+```
+
+Follow Microsoft's [official .NET Linux installation instructions](https://learn.microsoft.com/dotnet/core/install/linux) for the .NET 10 runtime.
 
 ### Bazzite
 
-Install the build and runtime dependencies:
+Bazzite is an image-based Fedora variant. The following command may be used where the packages are available in the configured repositories:
 
 ```bash
-sudo rpm-ostree install dotnet-sdk-10.0 gtk3 webkit2gtk4.1 zenity wl-clipboard xdg-utils
+sudo rpm-ostree install gtk3 webkit2gtk4.1 zenity wl-clipboard xdg-utils
 systemctl reboot
 ```
 
-On KDE, `kdialog` can be used for desktop dialogs. For clipboard support under X11, install `xclip` or `xsel`.
+Install or enable the .NET 10 runtime using a method supported by your Bazzite image. Do not assume that installing the SDK is necessary just to run the launcher.
+
+On KDE, `kdialog` can be used for desktop dialogs. For clipboard support under X11, install `xclip` or `xsel` if needed.
+
+### Arch Linux / Manjaro / EndeavourOS
+
+Install the equivalent GTK 3 and WebKitGTK 4.1 runtime packages from your distribution's repositories, together with the .NET 10 runtime. Package availability and names may differ between Arch-based distributions.
 
 ## Build from source
 
