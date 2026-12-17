@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Text;
 
 namespace DctLauncher;
 
@@ -7,6 +8,41 @@ namespace DctLauncher;
 sealed class StaticFileServer : IDisposable
 {
     readonly string _root;
+
+    // Adapts the original WebView2 bridge used by App/ui/app.js to Photino's
+    // window.external API. The shared frontend itself remains untouched.
+    const string LinuxBridgeShim = """
+<script>
+(() => {
+  if (window.chrome?.webview || !window.external?.sendMessage || !window.external?.receiveMessage) return;
+  window.chrome = window.chrome || {};
+  window.chrome.webview = {
+    postMessage(message) { window.external.sendMessage(JSON.stringify(message)); },
+    addEventListener(type, callback) {
+      if (type !== "message") return;
+      window.external.receiveMessage((raw) => {
+        let data = raw;
+        if (typeof raw === "string") { try { data = JSON.parse(raw); } catch { return; } }
+        callback({ data });
+      });
+    },
+    async postMessageWithAdditionalObjects(message, files) {
+      const fail = (fileError) => window.external.sendMessage(JSON.stringify({ ...message, fileError }));
+      if (!files || files.length !== 1) { fail("Drop one mod ZIP at a time."); return; }
+      const file = files[0];
+      if (file.size > 128 * 1024 * 1024) { fail("This ZIP is too large to import."); return; }
+      try {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        let binary = "";
+        for (let i = 0; i < bytes.length; i += 0x8000)
+          binary += String.fromCharCode(...bytes.subarray(i, Math.min(i + 0x8000, bytes.length)));
+        window.external.sendMessage(JSON.stringify({ ...message, fileName: file.name, fileData: btoa(binary) }));
+      } catch { fail("The dropped ZIP could not be read."); }
+    }
+  };
+})();
+</script>
+""";
     readonly HttpListener _listener = new();
     readonly CancellationTokenSource _stop = new();
     Task? _loop;
@@ -53,7 +89,7 @@ sealed class StaticFileServer : IDisposable
             if (relative.Length == 0) relative = "index.html";
             var file = Path.GetFullPath(Path.Combine(_root, relative.Replace('/', Path.DirectorySeparatorChar)));
             var prefix = _root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-            if (!file.StartsWith(prefix, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)
+            if (!file.StartsWith(prefix, StringComparison.Ordinal)
                 || !File.Exists(file))
             {
                 context.Response.StatusCode = 404;
@@ -61,7 +97,19 @@ sealed class StaticFileServer : IDisposable
                 return;
             }
 
-            var bytes = await File.ReadAllBytesAsync(file, _stop.Token).ConfigureAwait(false);
+            byte[] bytes;
+            if (Path.GetFileName(file).Equals("index.html", StringComparison.Ordinal))
+            {
+                var html = await File.ReadAllTextAsync(file, _stop.Token).ConfigureAwait(false);
+                var head = html.IndexOf("</head>", StringComparison.OrdinalIgnoreCase);
+                if (head < 0) throw new InvalidDataException("The shared launcher UI has no closing head tag.");
+                html = html.Insert(head, LinuxBridgeShim);
+                bytes = Encoding.UTF8.GetBytes(html);
+            }
+            else
+            {
+                bytes = await File.ReadAllBytesAsync(file, _stop.Token).ConfigureAwait(false);
+            }
             context.Response.StatusCode = 200;
             context.Response.ContentType = Path.GetExtension(file).ToLowerInvariant() switch
             {

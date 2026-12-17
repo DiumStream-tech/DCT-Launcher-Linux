@@ -4,7 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>DctLauncher</RootNamespace>
     <AssemblyName>ModRack-Launcher</AssemblyName>
-    <Version>1.0.1</Version>
+    <Version>1.0.2</Version>
     <Product>ModRack Launcher</Product>
     <Company>MajinBarx</Company>
     <Nullable>enable</Nullable>
@@ -16,6 +16,6 @@
     <ProjectReference Include="../CoreLinux/CoreLinux.csproj" />
     <PackageReference Include="Photino.NET" Version="4.0.16" />
     <Using Include="DctLauncher.Lang" Static="true" />
-    <Content Include="ui/**" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../App/ui/**/*" Link="ui/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

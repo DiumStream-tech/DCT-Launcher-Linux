@@ -39,9 +39,7 @@ sealed class Bridge
         if (Game.IsGame(path))
         {
             _game = new Game(Path.GetFullPath(path!));
-#if !WINDOWS
             _env.SavesDir = Game.ProtonSaves(_game);
-#endif
         }
     }
 
@@ -64,7 +62,8 @@ sealed class Bridge
                 files = [selected];
                 cmd = "dropZip";
             }
-            // Photino cannot transfer WebView2 file objects. Its frontend sends a bounded base64 payload instead.
+            // Photino cannot transfer WebView2 file objects. The Linux WebView shim sends a bounded base64 payload.
+            if (cmd == "dropZip" && m.Str("fileError") is { } fileError) throw new UserError(T(fileError));
             if (cmd == "dropZip" && m.Str("fileData") is { } encoded)
             {
                 if (encoded.Length > 180_000_000) throw new UserError(T("This ZIP is too large to import."));
@@ -321,9 +320,7 @@ sealed class Bridge
         if (!Game.IsGame(selectedPath))
             throw new UserError(T("DataCenter Tycoon is not in this folder. In Steam, right-click the game and choose Manage, then Browse local files."));
         _game = new Game(selectedPath);
-#if !WINDOWS
         _env.SavesDir = Game.ProtonSaves(_game);
-#endif
         Util.WriteText(SettingsFile, selectedPath);
     }
 
@@ -405,7 +402,7 @@ sealed class Bridge
             case "documents": Directory.CreateDirectory(_env.DocumentsDir); _platform.Open(_env.DocumentsDir); break;
             case "backups": Directory.CreateDirectory(_env.BackupsDir); _platform.Open(_env.BackupsDir); break;
             case "removed": Directory.CreateDirectory(_env.RemovedDir); _platform.Open(_env.RemovedDir); break;
-            case "launcherPage": _platform.Open("https://github.com/ModworksDCT/DCT-Launcher/releases"); break;
+            case "launcherPage": _platform.Open("https://github.com/DiumStream-tech/DCT-Launcher-Linux/releases"); break;
             case "addMods": _platform.Open("https://github.com/ModworksDCT/DCT-Mods/blob/main/CONTRIBUTING.md"); break;
             case "page":
                 var r = (await _releases.Mods(false)).Mods.FirstOrDefault(r => r.Id == mod);

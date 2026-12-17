@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -17,8 +16,8 @@ public sealed class Env
     public Func<bool> IsGameRunning { get; init; } =
         () => ProcessProbe.Count("AITycoon-Win64-Shipping") > 0;
     /// <summary>
-    /// How many dctmk_mcp.exe run from inside a folder. An AI assistant starts it from the ModKit folder (ModKit 0.6.0),
-    /// and while it runs, Windows does not let anyone move or delete that folder.
+    /// How many dctmk_mcp processes run from inside a folder. An AI assistant starts it from the ModKit folder (ModKit 0.6.0),
+    /// and the launcher must not replace the folder while that process is using it.
     /// </summary>
     public Func<string, int> McpRunningIn { get; init; } = folder => ProcessProbe.Count("dctmk_mcp", folder);
 
@@ -29,16 +28,12 @@ public sealed class Env
     public static Env Default()
     {
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var windows = OperatingSystem.IsWindows();
-        var local = windows
-            ? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)
-            : Environment.GetEnvironmentVariable("XDG_DATA_HOME") is { Length: > 0 } xdg
-                ? xdg : Path.Combine(home, ".local", "share");
-        var documents = windows
-            ? Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)
-            : UserDocuments(home);
-        var game = windows ? null : Game.Find();
-        var saves = game != null ? Game.ProtonSaves(new Game(game)) : Path.Combine(local, "AITycoon", "Saved", "SaveGames");
+        var local = Environment.GetEnvironmentVariable("XDG_DATA_HOME") is { Length: > 0 } xdg
+            ? xdg : Path.Combine(home, ".local", "share");
+        var documents = UserDocuments(home);
+        var game = Game.Find();
+        var saves = game != null ? Game.ProtonSaves(new Game(game))
+            : Path.Combine(local, "AITycoon", "Saved", "SaveGames");
         return new Env
         {
             DataDir = Renamed(local),
@@ -79,7 +74,7 @@ public sealed class Env
         if (IsGameRunning()) throw new UserError(T("Close DataCenter Tycoon first. Nothing was changed."));
     }
 
-    /// <summary>Before the ModKit folder is replaced, moved or deleted. Otherwise Windows stops halfway with "access denied".</summary>
+    /// <summary>Before the ModKit folder is replaced, moved or deleted while its MCP process is running.</summary>
     public void RequireModKitFree(Game g)
     {
         RequireGameClosed();
@@ -88,47 +83,27 @@ public sealed class Env
     }
 }
 
-/// <summary>Process lookup that also sees Windows game executables running through Proton/Wine on Linux.</summary>
+/// <summary>Finds Windows game processes running through Proton/Wine by inspecting Linux /proc.</summary>
 static class ProcessProbe
 {
     public static int Count(string name, string? withinFolder = null)
     {
-        if (OperatingSystem.IsWindows())
-        {
-            var count = 0;
-            foreach (var process in Process.GetProcessesByName(name))
-            {
-                using (process)
-                {
-                    if (withinFolder == null) { count++; continue; }
-                    try
-                    {
-                        var file = process.MainModule?.FileName;
-                        if (file != null && IsWithin(file, withinFolder)) count++;
-                    }
-                    catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { }
-                }
-            }
-            return count;
-        }
-
         if (!Directory.Exists("/proc")) return 0;
         var found = 0;
         foreach (var directory in Directory.EnumerateDirectories("/proc"))
         {
-            var pid = Path.GetFileName(directory);
-            if (!int.TryParse(pid, out _)) continue;
+            if (!int.TryParse(Path.GetFileName(directory), out _)) continue;
             try
             {
                 var command = File.ReadAllText(Path.Combine(directory, "cmdline")).Replace('\0', ' ');
                 var executable = new FileInfo(Path.Combine(directory, "exe")).ResolveLinkTarget(true)?.FullName ?? "";
-                var matches = command.Contains(name, StringComparison.OrdinalIgnoreCase)
-                    || executable.Contains(name, StringComparison.OrdinalIgnoreCase);
-                if (!matches) continue;
+                if (!command.Contains(name, StringComparison.OrdinalIgnoreCase)
+                    && !executable.Contains(name, StringComparison.OrdinalIgnoreCase)) continue;
                 if (withinFolder != null)
                 {
                     var cwd = new DirectoryInfo(Path.Combine(directory, "cwd")).ResolveLinkTarget(true)?.FullName ?? "";
-                    if (!IsWithin(cwd, withinFolder) && !command.Contains(Path.GetFullPath(withinFolder), StringComparison.Ordinal)) continue;
+                    if (!IsWithin(cwd, withinFolder)
+                        && !command.Contains(Path.GetFullPath(withinFolder), StringComparison.Ordinal)) continue;
                 }
                 found++;
             }
@@ -141,8 +116,8 @@ static class ProcessProbe
     {
         var root = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
         var full = Path.GetFullPath(path);
-        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        return full.Equals(root.TrimEnd(Path.DirectorySeparatorChar), comparison) || full.StartsWith(root, comparison);
+        return full.Equals(root.TrimEnd(Path.DirectorySeparatorChar), StringComparison.Ordinal)
+            || full.StartsWith(root, StringComparison.Ordinal);
     }
 }
 

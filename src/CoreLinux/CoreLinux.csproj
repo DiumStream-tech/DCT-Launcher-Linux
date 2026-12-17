@@ -11,15 +11,15 @@
   <!-- Only Linux-specific overrides live in CoreLinux.
        Unchanged business logic is compiled directly from the Windows Core source files. -->
   <ItemGroup>
-    <Compile Include="../Core/Backups.cs" Link="Backups.cs" />
-    <Compile Include="../Core/GameLog.cs" Link="GameLog.cs" />
-    <Compile Include="../Core/Installer.cs" Link="Installer.cs" />
-    <Compile Include="../Core/Lang.cs" Link="Lang.cs" />
-    <Compile Include="../Core/Mods.cs" Link="Mods.cs" />
-    <Compile Include="../Core/Options.cs" Link="Options.cs" />
-    <Compile Include="../Core/Profiles.cs" Link="Profiles.cs" />
-    <Compile Include="../Core/Resets.cs" Link="Resets.cs" />
-    <Compile Include="../Core/Settings.cs" Link="Settings.cs" />
+    <Compile Include="../Core/Backups.cs" Link="Shared/Backups.cs" />
+    <Compile Include="../Core/GameLog.cs" Link="Shared/GameLog.cs" />
+    <Compile Include="../Core/Installer.cs" Link="Shared/Installer.cs" />
+    <Compile Include="../Core/Lang.cs" Link="Shared/Lang.cs" />
+    <Compile Include="../Core/Mods.cs" Link="Shared/Mods.cs" />
+    <Compile Include="../Core/Options.cs" Link="Shared/Options.cs" />
+    <Compile Include="../Core/Profiles.cs" Link="Shared/Profiles.cs" />
+    <Compile Include="../Core/Resets.cs" Link="Shared/Resets.cs" />
+    <Compile Include="../Core/Settings.cs" Link="Shared/Settings.cs" />
     <EmbeddedResource Include="../Core/lang/*.json"
                       Link="lang/%(Filename)%(Extension)"
                       LogicalName="lang/%(Filename)%(Extension)"

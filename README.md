@@ -4,6 +4,23 @@ An unofficial, independent Linux launcher for **DataCenter Tycoon**. It helps in
 
 This project is an independent community fork of [ModworksDCT/DCT-Launcher](https://github.com/ModworksDCT/DCT-Launcher). It has its own Linux-focused development and release schedule and is not affiliated with or endorsed by the original project's developers.
 
+## Porting architecture
+
+This repository keeps the original Windows implementation as the source of truth. `src/App/` and `src/Core/` are not modified for Linux. When the original project changes, those folders are synchronized from upstream, then only the Linux compatibility layer is reviewed and updated.
+
+- `src/App/` and `src/Core/`: original Windows project files; do not edit in this fork.
+- `src/LinuxApp/Application/`: Linux application entry point and UI command bridge.
+- `src/LinuxApp/Platform/`: Linux desktop services, dialogs, clipboard, and file opening.
+- `src/LinuxApp/Updater/`: Linux-specific self-update installation, backup, and rollback.
+- `src/LinuxApp/Web/`: local HTTP server and compatibility bridge for the shared frontend.
+- `src/CoreLinux/Platform/`: Linux filesystem, environment, and process helpers.
+- `src/CoreLinux/Game/`, `Releases/`, and `Reports/`: Linux-specific game detection, launcher release handling, and diagnostics.
+- `src/CoreLinux/CoreLinux.csproj`: links unchanged business logic directly from `src/Core/` under the `Shared/` project folder.
+- `src/App/ui/`: the single shared frontend. Linux publishes this exact directory; it is not copied into `src/LinuxApp/`.
+- Windows self-update is not used by the Linux application. Linux uses its own updater implementation.
+
+The word “port” here means adapting platform APIs, libraries, filesystem paths, process handling, dialogs, clipboard, and update behavior—not translating the interface languages.
+
 ## Features
 
 - Detects DataCenter Tycoon in Steam libraries, including supported native and Flatpak Steam locations.
@@ -17,35 +34,107 @@ This project is an independent community fork of [ModworksDCT/DCT-Launcher](http
 - Supports mod settings, validation, and reverting to a previous mod version.
 - Checks for Linux launcher updates, verifies downloaded release assets, and installs updates.
 
+## Linux compatibility
+
+ModRack Launcher targets **64-bit Linux desktops using the x86-64 architecture (`linux-x64`)**.
+
+It is designed to run on distributions that provide the required .NET, GTK 3, and WebKitGTK 4.1 runtime libraries. This includes, subject to the availability of those dependencies:
+
+| Distribution family | Examples | Status |
+|---|---|---|
+| Debian-based | Debian, Ubuntu, Linux Mint, Pop!_OS | Expected to work; not individually certified |
+| Fedora-based | Fedora, Bazzite | Expected to work; not individually certified |
+| Arch-based | Arch Linux, Manjaro, EndeavourOS | Expected to work; not individually certified |
+| openSUSE | openSUSE Tumbleweed / Leap | Requires testing |
+
+**Important:** this is a compatibility target, not a claim that every distribution and desktop environment has been tested. Package names, library versions, display servers, and desktop integration can vary. If the application does not start, check that the runtime dependencies below are installed.
+
+### Architecture and desktop requirements
+
+- Supported architecture: x86-64 / AMD64 (`linux-x64`).
+- ARM / ARM64 systems are not supported by the current release.
+- A graphical desktop session is required. This is not a headless/server application.
+- Steam version of DataCenter Tycoon is required.
+- Steam must have Proton configured for the game.
+
 ## Download
 
 Download the latest Linux x64 release from the [GitHub Releases page](https://github.com/DiumStream-tech/DCT-Launcher-Linux/releases).
 
-The release contains:
+The release currently contains:
 
 - `ModRack-Launcher-linux-x64.tar.gz` — Linux x64 application package.
 - `ModRack-Launcher-linux-x64.tar.gz.sha256` — SHA-256 checksum for the package.
 
-Extract the archive into a directory owned by your user, then launch `ModRack-Launcher`. The application needs write access to its installation directory to install self-updates.
+The archive is a portable application bundle, **not** a distribution-specific `.deb` or `.rpm` installer. Extract it and launch `ModRack-Launcher` from a terminal or your file manager. The application needs write access to its installation directory to install self-updates.
+
+Example:
+
+```bash
+mkdir -p "$HOME/Applications/ModRack"
+tar -xzf ModRack-Launcher-linux-x64.tar.gz -C "$HOME/Applications/ModRack"
+cd "$HOME/Applications/ModRack"
+chmod +x ModRack-Launcher
+./ModRack-Launcher
+```
+
+To verify the downloaded archive, run this in the directory containing both release files:
+
+```bash
+sha256sum -c ModRack-Launcher-linux-x64.tar.gz.sha256
+```
 
 ## Requirements
 
-- 64-bit Linux.
+The current release is framework-dependent and requires:
+
 - .NET 10 runtime.
-- GTK 3 and WebKitGTK 4.1 runtime libraries.
-- Steam version of DataCenter Tycoon.
-- Steam with Proton configured for the game.
+- GTK 3 runtime libraries.
+- WebKitGTK 4.1 runtime libraries.
+- A working Linux desktop session and its normal desktop integration utilities.
+
+The GitHub Actions workflow installs development packages on its build runner. Those build dependencies are **not bundled** into the published `.tar.gz`; users must install the runtime libraries on their own system.
+
+### Debian / Ubuntu / Linux Mint / Pop!_OS
+
+Install GTK 3 and WebKitGTK 4.1 runtime libraries using your distribution's package manager. On current Ubuntu releases, the package names are typically:
+
+```bash
+sudo apt update
+sudo apt install libgtk-3-0 libwebkit2gtk-4.1-0 zenity xdg-utils
+```
+
+On Debian and derivative distributions, package names and availability can differ by release. If a package cannot be found, check the package search for your exact distribution version and install the equivalent GTK 3 and WebKitGTK 4.1 runtime packages.
+
+Install the **.NET 10 runtime** using the official instructions for your distribution:
+[Install .NET on Linux](https://learn.microsoft.com/dotnet/core/install/linux).
+
+### Fedora
+
+Install the GTK 3 and WebKitGTK 4.1 runtime packages available for your Fedora release, plus the .NET 10 runtime. Package names can vary by Fedora version:
+
+```bash
+sudo dnf install gtk3 webkit2gtk4.1 zenity xdg-utils
+```
+
+Follow Microsoft's [official .NET Linux installation instructions](https://learn.microsoft.com/dotnet/core/install/linux) for the .NET 10 runtime.
 
 ### Bazzite
 
-Install the build and runtime dependencies:
+Bazzite is an image-based Fedora variant. The following command may be used where the packages are available in the configured repositories:
 
 ```bash
-sudo rpm-ostree install dotnet-sdk-10.0 gtk3 webkit2gtk4.1 zenity wl-clipboard xdg-utils
+sudo rpm-ostree install gtk3 webkit2gtk4.1 zenity wl-clipboard xdg-utils
 systemctl reboot
 ```
 
-On KDE, `kdialog` can be used for desktop dialogs. For clipboard support under X11, install `xclip` or `xsel`.
+Install or enable the .NET 10 runtime using a method supported by your Bazzite image. Do not assume that installing the SDK is necessary just to run the launcher.
+
+On KDE, `kdialog` can be used for desktop dialogs. For clipboard support under X11, install `xclip` or `xsel` if needed.
+
+### Arch Linux / Manjaro / EndeavourOS
+
+Install the equivalent GTK 3 and WebKitGTK 4.1 runtime packages from your distribution's repositories, together with the .NET 10 runtime. Package availability and names may differ between Arch-based distributions.
 
 ## Build from source
 
@@ -77,6 +166,20 @@ To create the Linux release archive and its checksum locally:
 The package is written to `dist/`.
 
 ## Steam and Proton
+
+**Required Steam launch option for mods on Linux:** to make the UE4SS / DCT ModKit mods load correctly through Proton, set the following launch option for DataCenter Tycoon:
+
+```text
+WINEDLLOVERRIDES="dwmapi=n,b" %command%
+```
+
+To set it:
+
+1. Open Steam and go to your Library.
+2. Right-click **DataCenter Tycoon**, then select **Properties**.
+3. In **General**, find **Launch Options**.
+4. Paste the exact line above. Do not remove `%command%`.
+5. Close the Properties window and launch the game through Steam.
 
 - Steam libraries are discovered from supported native and Flatpak locations and `libraryfolders.vdf`.
 - The game runs as a Windows title through Steam/Proton.
@@ -117,14 +220,14 @@ The exact user-data locations follow the Linux desktop environment's XDG directo
 ## GitHub Actions releases
 
 - `.github/workflows/linux-ci.yml` builds the Linux application on pushes and pull requests to `main`.
-- `.github/workflows/linux-release.yml` builds and publishes a GitHub Release when a semantic version tag such as `v1.0.1` is pushed.
+- `.github/workflows/linux-release.yml` builds and publishes a GitHub Release when a semantic version tag such as `v1.0.2` is pushed.
 - The release workflow uploads `ModRack-Launcher-linux-x64.tar.gz` and its `.sha256` sidecar.
 
 To publish a release:
 
 ```bash
-git tag v1.0.1
-git push origin v1.0.1
+git tag v1.0.2
+git push origin v1.0.2
 ```
 
 GitHub Actions then builds the Linux package and creates the release.

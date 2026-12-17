@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.0.2
+
+### Linux Porting
+- Organized Linux-specific code into dedicated folders by responsibility.
+- Kept the original `src/App/` and `src/Core/` files untouched for easier synchronization with the Windows project.
+- Continued using the shared frontend directly from `src/App/ui/`, without duplicating it in `src/LinuxApp/`.
+- Grouped unchanged Core source files under `Shared/` in the Linux project view.
+
+### Auto-Updater
+- Separated the Linux self-update installer into its own `LinuxUpdater` class.
+- Kept Linux update staging, SHA-256-verified package installation, backup, rollback, and restart behavior separate from general desktop integration.
+
+### Build
+- Updated the Linux application project version to 1.0.2.
+- Updated the project documentation and release instructions for the new structure.
+
 ## 1.0.1
 
 - **Linux support (Beta):** added a Linux version of ModRack Launcher. The Linux port is currently in Beta; some features and compatibility may vary depending on the Linux distribution, desktop environment and Proton setup.

@@ -139,13 +139,12 @@ public sealed partial class Releases
             .FirstOrDefault();
 
     public const string LinuxAssetName = "ModRack-Launcher-linux-x64.tar.gz";
-    public const string ExeName = "ModRack-Launcher.exe", OldExeName = "DCT-Launcher.exe";
 
     /// <summary>Deletes cached launcher packages after a successful restart.</summary>
     public void RemoveOldLaunchers()
     {
         if (!Directory.Exists(_cache)) return;
-        foreach (var pattern in new[] { LauncherId + "-*.exe", LauncherId + "-*.tar.gz" })
+        foreach (var pattern in new[] { LauncherId + "-*.tar.gz" })
             foreach (var f in Directory.GetFiles(_cache, pattern))
                 try { File.Delete(f); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }

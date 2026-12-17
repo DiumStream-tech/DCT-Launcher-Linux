@@ -18,9 +18,7 @@ echo '==> Publication Linux x64...'
 rm -rf "$OUTPUT"
 dotnet publish "$PROJECT" -c Release -r linux-x64 --self-contained false --no-restore -o "$OUTPUT"
 
-# Copy the complete frontend tree explicitly so all relative assets are beside index.html.
-mkdir -p "$OUTPUT/ui"
-cp -a "$ROOT_DIR/src/LinuxApp/ui/." "$OUTPUT/ui/"
+# The unchanged shared frontend from src/App/ui is linked by LinuxApp.csproj.
 [[ -f "$OUTPUT/ui/index.html" ]] || { echo 'Erreur : ui/index.html absent après publication.' >&2; exit 1; }
 chmod +x "$OUTPUT/ModRack-Launcher"
 echo "Build terminé : $OUTPUT"

@@ -1,5 +1,4 @@
 using System.Text.RegularExpressions;
-using Microsoft.Win32;
 
 namespace DctLauncher;
 
@@ -44,24 +43,16 @@ public sealed record Game(string Root)
     {
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var candidates = new List<string>();
-        if (OperatingSystem.IsWindows())
-        {
-            candidates.Add(Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "SteamPath", null) as string ?? "");
-            candidates.Add(Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Valve\Steam", "InstallPath", null) as string ?? "");
-        }
-        else
-        {
-            candidates.Add(Environment.GetEnvironmentVariable("STEAM_DIR") ?? "");
-            candidates.Add(Environment.GetEnvironmentVariable("STEAM_COMPAT_CLIENT_INSTALL_PATH") ?? "");
-            candidates.Add(Path.Combine(home, ".steam", "steam"));
-            candidates.Add(Path.Combine(home, ".steam", "root"));
-            candidates.Add(Path.Combine(home, ".local", "share", "Steam"));
-            candidates.Add(Path.Combine(home, ".var", "app", "com.valvesoftware.Steam", ".local", "share", "Steam"));
-            if (Environment.GetEnvironmentVariable("XDG_DATA_HOME") is { Length: > 0 } xdg)
-                candidates.Add(Path.Combine(xdg, "Steam"));
-        }
+        candidates.Add(Environment.GetEnvironmentVariable("STEAM_DIR") ?? "");
+        candidates.Add(Environment.GetEnvironmentVariable("STEAM_COMPAT_CLIENT_INSTALL_PATH") ?? "");
+        candidates.Add(Path.Combine(home, ".steam", "steam"));
+        candidates.Add(Path.Combine(home, ".steam", "root"));
+        candidates.Add(Path.Combine(home, ".local", "share", "Steam"));
+        candidates.Add(Path.Combine(home, ".var", "app", "com.valvesoftware.Steam", ".local", "share", "Steam"));
+        if (Environment.GetEnvironmentVariable("XDG_DATA_HOME") is { Length: > 0 } xdg)
+            candidates.Add(Path.Combine(xdg, "Steam"));
         return candidates.Where(p => !string.IsNullOrWhiteSpace(p) && Directory.Exists(p)).Select(p => Path.GetFullPath(p!))
-            .Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+            .Distinct(StringComparer.Ordinal);
     }
 
     /// <summary>Finds the game's Proton save folder for this Steam library.</summary>
@@ -81,8 +72,15 @@ public sealed record Game(string Root)
         yield return steamRoot;
         var vdf = Path.Combine(steamRoot, "steamapps", "libraryfolders.vdf");
         if (!File.Exists(vdf)) yield break;
-        foreach (Match m in Regex.Matches(File.ReadAllText(vdf), "\"path\"\\s+\"([^\"]+)\""))
-            yield return m.Groups[1].Value.Replace(@"\\", @"\");
+        string? contents = null;
+        try { contents = File.ReadAllText(vdf); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        if (contents == null) yield break;
+        foreach (Match m in Regex.Matches(contents, "\"path\"\\s+\"([^\"]+)\""))
+        {
+            var path = m.Groups[1].Value.Replace(@"\\", @"\");
+            if (Directory.Exists(path)) yield return path;
+        }
     }
 
     public static string InLibrary(string library)
@@ -92,8 +90,12 @@ public sealed record Game(string Root)
         var dir = FolderName;
         if (File.Exists(manifest))
         {
-            var m = Regex.Match(File.ReadAllText(manifest), "\"installdir\"\\s+\"([^\"]+)\"");
-            if (m.Success) dir = m.Groups[1].Value;
+            try
+            {
+                var m = Regex.Match(File.ReadAllText(manifest), "\"installdir\"\\s+\"([^\"]+)\"");
+                if (m.Success) dir = m.Groups[1].Value;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
         return Path.Combine(apps, "common", dir);
     }
