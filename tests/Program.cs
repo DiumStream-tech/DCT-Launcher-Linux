@@ -1,4 +1,5 @@
-// Runs the launcher core against a made-up game folder. Downloads are real.
+// Runs the launcher core against a made-up game folder. Downloads are real, but the release lists come from tests/index.json:
+// GitHub allows only 60 API requests per hour, so the tests never use its API.
 // Usage: dotnet run --project tests
 using System.Diagnostics;
 using System.IO.Compression;
@@ -41,7 +42,8 @@ try
     Ok(!Game.IsGame(root), "rejects a folder without the game");
 
     // Setup
-    var rel = new Releases(env);
+    var noApi = new NoApi(File.ReadAllText(Path.Combine(Path.GetDirectoryName(Here())!, "index.json")));
+    var rel = new Releases(env, noApi);
     var backups = new Backups(env);
     var inst = new Installer(env, rel, backups);
     running = true;
@@ -141,6 +143,50 @@ try
     await Task.Delay(2500);
     Ok((await back.Mods(true)).Mods.Count == 1 && back.Problem == "", "limit: works again afterwards");
     Ok((await ThrowsAsync(() => new Releases(At("data10"), new FakeNet(answers) { Refuse = true }).Mods(true))).StartsWith("GitHub can't be reached"), "a refusal without the limit is not called a limit");
+
+    // The index: all release lists in one file, without GitHub's API
+    string Index(DateTime time, params (string Repo, string Releases)[] repos) =>
+        "{\"time\":\"" + time.ToString("yyyy-MM-ddTHH:mm:ssZ") + "\",\"repos\":{" + string.Join(",", repos.Select(r => $"\"{r.Repo}\":[{r.Releases}]")) + "}}";
+    const string IndexUrl = "ModworksDCT/DCT-Mods/index/index.json";
+    static bool IsApi(string url) => url.StartsWith("https://api.github.com/");
+    var lists = new Dictionary<string, string>
+    {
+        ["DCT-Mods/main/sources.json"] = """[{"repo":"amy/mods","author":"Amy","mods":["Cool","Late"]},{"repo":"bob/mods","author":"Bob","mods":["Bobs"]}]""",
+        [IndexUrl] = Index(DateTime.UtcNow.AddMinutes(-20), ("ModworksDCT/DCT-Mods", Rel("LongerCables-v1.0.0", false)), ("ModworksDCT/DCTModKit", Rel("v0.6.1", false)),
+            ("Amy/Mods", $"{Rel("Cool-v1.0.0", false, "amy/mods")},{Rel("Late-v1.0.0", false, "eve/mods")},{Rel("Hidden-v1.0.0", false, "amy/mods")}"), ("bob/mods", Rel("Bobs-v1.0.0", false, "bob/mods"))),
+        ["repos/bob/mods/"] = $"[{Rel("Bobs-v2.0.0", false, "bob/mods")}]",
+        ["repos/ModworksDCT/DCT-Mods/"] = $"[{Rel("LongerCables-v2.0.0", false)}]",
+        ["repos/amy/mods/"] = $"[{Rel("Cool-v2.0.0", false, "amy/mods")}]",
+    };
+    static string Names(Store s) => string.Join(" ", s.Mods.Select(m => $"{m.Id}={m.Version}"));
+    var viaIndex = new FakeNet(lists);
+    var indexed = new Releases(At("index1"), viaIndex);
+    Ok(Names(await indexed.Mods(true)) == "LongerCables=1.0.0 Cool=1.0.0 Bobs=1.0.0" && await indexed.ModKit(true) is { Version: "0.6.1" } && !viaIndex.Urls.Any(IsApi) && viaIndex.Urls.Count(u => u.Contains("index.json")) == 1,
+        "index: loaded once for all lists, without an API request, and checked like an answer from GitHub");
+    viaIndex.Down = true;
+    Ok(Names(await new Releases(At("index1"), viaIndex).Mods(true)) == "LongerCables=1.0.0 Cool=1.0.0 Bobs=1.0.0", "index: its lists are still there without a connection");
+    var limited = new FakeNet(lists) { Reset = DateTimeOffset.UtcNow.AddMinutes(20) };
+    var underLimit = new Releases(At("index2"), limited);
+    Ok((await underLimit.Mods(true)).Missing.Count == 0 && underLimit.Problem == "", "index: works while GitHub's limit is used up");
+    async Task<(string Names, int Api)> With(string dir, string? index)
+    {
+        var l = new Dictionary<string, string>(lists);
+        l.Remove(IndexUrl);
+        if (index != null) l[IndexUrl] = index;
+        var n = new FakeNet(l);
+        return (Names(await new Releases(At(dir), n).Mods(true)), n.Urls.Count(IsApi));
+    }
+    var direct = ("LongerCables=2.0.0 Cool=2.0.0 Bobs=2.0.0", 3);
+    Ok(await With("index3", null) == direct, "index: without one, the projects are asked directly");
+    Ok(await With("index4", Index(DateTime.UtcNow.AddHours(-4), ("ModworksDCT/DCT-Mods", Rel("LongerCables-v1.0.0", false)))) == direct, "index: one that is too old is not used");
+    Ok(await With("index5", "<html>") == direct && await With("index6", "[]") == direct && await With("index7", """{"time":"x","repos":{}}""") == direct, "index: a broken one is not used");
+    Ok(await With("index8", Index(DateTime.UtcNow, ("ModworksDCT/DCT-Mods", Rel("LongerCables-v1.0.0", false)), ("amy/mods", "{\"tag_name\":\"Cool-v1.0.0\"}"))) == ("LongerCables=1.0.0 Cool=2.0.0 Bobs=2.0.0", 2), "index: only projects that are missing or broken in it are asked directly");
+    // Cool 2.0.0 was asked for directly ten minutes ago, the index is 20 minutes old.
+    Directory.CreateDirectory(Path.Combine(root, "index9", "cache"));
+    var newer = Path.Combine(root, "index9", "cache", "amy~mods.json");
+    File.WriteAllText(newer, lists["repos/amy/mods/"]);
+    File.SetLastWriteTimeUtc(newer, DateTime.UtcNow.AddMinutes(-10));
+    Ok(await With("index9", lists[IndexUrl]) == ("LongerCables=1.0.0 Cool=2.0.0 Bobs=1.0.0", 0), "index: never replaces a newer list");
 
     // Mods from GitHub
     var store = (await rel.Mods(false)).Mods;
@@ -685,6 +731,8 @@ try
     upNet["/v9.0.0/ModRack-Launcher.exe"] = "evil exe";
     Ok((await ThrowsAsync(async () => await upd.Download((await upd.Launcher(false))!))).Contains("damaged") && !Directory.EnumerateFiles(Path.GetDirectoryName(newExe)!, "*.exe*").Any(), "launcher: refuses a changed download");
 
+    Ok(noApi.Refused == 0, "the tests don't use GitHub's API");
+
     // Repair and removal
     File.Delete(game.ModKit + @"\Scripts\main.lua");
     File.Delete(game.Win64 + @"\dwmapi.dll");
@@ -719,15 +767,33 @@ sealed class Fake(string body = "changed") : HttpMessageHandler
         Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
 }
 
+/// <summary>Real downloads, but the release lists come from a file and GitHub's API is never asked.</summary>
+sealed class NoApi(string index) : DelegatingHandler(new HttpClientHandler())
+{
+    public int Refused;
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken c)
+    {
+        var url = r.RequestUri!.ToString();
+        if (url.EndsWith("/index.json")) return Answer(index.Replace("%TIME%", DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ")));
+        if (url.EndsWith("/sources.json")) return Answer("[]");
+        if (r.RequestUri!.Host != "api.github.com") return base.SendAsync(r, c);
+        Interlocked.Increment(ref Refused);
+        throw new HttpRequestException("The tests must not use GitHub's API: " + url);
+    }
+    static Task<HttpResponseMessage> Answer(string text) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(text) });
+}
+
 /// <summary>Answers by a part of the address. Everything else is "not found".</summary>
 sealed class FakeNet(Dictionary<string, string> answers) : HttpMessageHandler
 {
     public int Count;
+    public readonly System.Collections.Concurrent.ConcurrentQueue<string> Urls = new();
     public bool Down, Refuse;
     public DateTimeOffset? Reset;
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken c)
     {
         Interlocked.Increment(ref Count);
+        Urls.Enqueue(r.RequestUri!.ToString());
         if (Down) throw new HttpRequestException("down");
         if ((Reset != null || Refuse) && r.RequestUri!.Host == "api.github.com")
         {

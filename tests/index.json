@@ -1,0 +1,135 @@
+{
+ "time": "%TIME%",
+ "repos": {
+  "ModworksDCT/DCT-Mods": [
+   {
+    "tag_name": "LongerCables-v1.1.0",
+    "name": "Longer Cables 1.1.0",
+    "draft": false,
+    "prerelease": false,
+    "published_at": "2026-12-16T13:40:22Z",
+    "html_url": "https://github.com/ModworksDCT/DCT-Mods/releases/tag/LongerCables-v1.1.0",
+    "body": "Raises the maximum cable length from 20 m to 50 m. You can choose 20 to 100 m.\n\n**New in 1.1.0**\n\n- New setting \"Maximum cable length\": choose 20 to 100 m, in steps of 5 m. The default stays at 50 m.\n- Tested in game with 100 m on the game version of 16 December 2026 (build 27393617).\n\n| Setting | D",
+    "assets": [
+     {
+      "name": "LongerCables-v1.1.0.zip",
+      "size": 2793,
+      "digest": "sha256:f640f754fa41a38340a54c24b7cbb91ace411085e6c8da8f910e3a78c8b70c55",
+      "download_count": 45,
+      "browser_download_url": "https://github.com/ModworksDCT/DCT-Mods/releases/download/LongerCables-v1.1.0/LongerCables-v1.1.0.zip"
+     }
+    ]
+   },
+   {
+    "tag_name": "QuickHands-v1.0.0",
+    "name": "Quick Hands v1.0.0",
+    "draft": false,
+    "prerelease": false,
+    "published_at": "2026-12-10T23:21:48Z",
+    "html_url": "https://github.com/ModworksDCT/DCT-Mods/releases/tag/QuickHands-v1.0.0",
+    "body": "\nQoL: every hold-to-repair action takes half the time: valves, levers, crank, coolant drain/fill, restarts, cable cuts, extracting, pouring, wrapping. Selling and the workbench harness are halved too.\n\n| Setting | Default | With mod |\n|---|---|---|\n| 15 hold/turn times in `DCTBreakdownSettings` | 0.",
+    "assets": [
+     {
+      "name": "QuickHands-v1.0.0.zip",
+      "size": 1817,
+      "digest": "sha256:e379a3082b118ae82e16d57e21dc120f5209f564c5fa8c40dcdbf24b1e012830",
+      "download_count": 69,
+      "browser_download_url": "https://github.com/ModworksDCT/DCT-Mods/releases/download/QuickHands-v1.0.0/QuickHands-v1.0.0.zip"
+     }
+    ]
+   },
+   {
+    "tag_name": "LongReach-v1.0.0",
+    "name": "Long Reach v1.0.0",
+    "draft": false,
+    "prerelease": false,
+    "published_at": "2026-12-10T23:21:51Z",
+    "html_url": "https://github.com/ModworksDCT/DCT-Mods/releases/tag/LongReach-v1.0.0",
+    "body": "\nQoL: interact with objects and place cable points from further away.\n\n| Setting | Default | With mod |\n|---|---|---|\n| `DCTBuildActionSettings.LookReach` | 400 cm | 700 cm |\n| `DCTCableSettings.PointReach` | 900 cm | 1500 cm |\n\n**Status:** Values verified in game. Works as a co-op client too, since",
+    "assets": [
+     {
+      "name": "LongReach-v1.0.0.zip",
+      "size": 1587,
+      "digest": "sha256:fe26e3a22e130a4bd731b7d36379cf23b37c6ba872928326a19c08317dbc0751",
+      "download_count": 69,
+      "browser_download_url": "https://github.com/ModworksDCT/DCT-Mods/releases/download/LongReach-v1.0.0/LongReach-v1.0.0.zip"
+     }
+    ]
+   },
+   {
+    "tag_name": "FewerRepairs-v1.0.0",
+    "name": "Fewer Repairs (half) v1.0.0",
+    "draft": false,
+    "prerelease": false,
+    "published_at": "2026-12-10T23:21:44Z",
+    "html_url": "https://github.com/ModworksDCT/DCT-Mods/releases/tag/FewerRepairs-v1.0.0",
+    "body": "\nBreakdowns happen half as often. Every average interval between failures and every minimum gap between failures is doubled.\n\n| Setting | Default | With mod |\n|---|---|---|\n| `MeanMinutesBetweenIncidents` | 14 min | 28 min |\n| `CableDamageMeanMinutes` | 12 min | 24 min |\n| `DriveMeanMinutes` | 480 m",
+    "assets": [
+     {
+      "name": "FewerRepairs-v1.0.0.zip",
+      "size": 2076,
+      "digest": "sha256:86e53408524a2e4a8a02283f8e6229ed025ae5071a5fea5a3edb5c0677d355b9",
+      "download_count": 112,
+      "browser_download_url": "https://github.com/ModworksDCT/DCT-Mods/releases/download/FewerRepairs-v1.0.0/FewerRepairs-v1.0.0.zip"
+     }
+    ]
+   },
+   {
+    "tag_name": "BetterBots-v1.0.0",
+    "name": "Better Bots v1.0.0",
+    "draft": false,
+    "prerelease": false,
+    "published_at": "2026-12-10T23:21:54Z",
+    "html_url": "https://github.com/ModworksDCT/DCT-Mods/releases/tag/BetterBots-v1.0.0",
+    "body": "\nQoL: service bots carry twice as much and fly 50 % faster.\n\n| Setting | Default | With mod |\n|---|---|---|\n| `DCTBotSettings.CarryMax` | 2 | 4 |\n| `DCTBotSettings.CruiseSpeed` | 260 | 390 |\n| `DCTBotSettings.VerticalSpeed` | 120 | 180 |\n\n**Status:** Values verified in game.\n\n**Multiplayer:** Single",
+    "assets": [
+     {
+      "name": "BetterBots-v1.0.0.zip",
+      "size": 1540,
+      "digest": "sha256:31ae62b4e357cfadf4f9ef1ec8c8e5ac2808e2c383ce1dbedd102488feaf95a3",
+      "download_count": 69,
+      "browser_download_url": "https://github.com/ModworksDCT/DCT-Mods/releases/download/BetterBots-v1.0.0/BetterBots-v1.0.0.zip"
+     }
+    ]
+   },
+   {
+    "tag_name": "SameKindStacking-v0.2.0",
+    "name": "Same-Kind Stacking v0.2.0 (experimental)",
+    "draft": false,
+    "prerelease": true,
+    "published_at": "2026-12-13T12:31:38Z",
+    "html_url": "https://github.com/ModworksDCT/DCT-Mods/releases/tag/SameKindStacking-v0.2.0",
+    "body": "\n**New in 0.2.0**\n\n- New setting \"Parts per stack\": build stacks of 3 to 6 parts. The default is 3, like in the base game.\n- Checked with the game version of 13 December 2026 (build 27357314).\n\nStack distributors of the same kind: for example a power strip on a power strip. The game normally allows\n",
+    "assets": [
+     {
+      "name": "SameKindStacking-v0.2.0.zip",
+      "size": 3859,
+      "digest": "sha256:ba974df6a53183af3eb7899a6aac4977a51821d5bcb3520436f9f3b518a8c9ab",
+      "download_count": 57,
+      "browser_download_url": "https://github.com/ModworksDCT/DCT-Mods/releases/download/SameKindStacking-v0.2.0/SameKindStacking-v0.2.0.zip"
+     }
+    ]
+   }
+  ],
+  "ModworksDCT/DCTModKit": [
+   {
+    "tag_name": "v0.8.4",
+    "name": "DCT ModKit 0.8.4",
+    "draft": false,
+    "prerelease": false,
+    "published_at": "2026-12-17T12:20:10Z",
+    "html_url": "https://github.com/ModworksDCT/DCTModKit/releases/tag/v0.8.4",
+    "body": "Helpers for mods that build their own places: new buildable fields, scenery from basic shapes, doors and an area for staff. All of them come from Area Extension (formerly Outdoor Area), which did these by hand.\n\n### New for buildables (`buildables/*.json`, needs `\"min_modkit\": \"0.8.4\"`)\n- **`\"class\"",
+    "assets": [
+     {
+      "name": "DCTModKit-v0.8.4.zip",
+      "size": 560159,
+      "digest": "sha256:b65274b92a9cd0b62e3aa2c30b452c87e1e3eace7dc4c10c0a56fc82ba2f9fa3",
+      "download_count": 70,
+      "browser_download_url": "https://github.com/ModworksDCT/DCTModKit/releases/download/v0.8.4/DCTModKit-v0.8.4.zip"
+     }
+    ]
+   }
+  ]
+ }
+}

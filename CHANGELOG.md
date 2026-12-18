@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.2
+
+- **Fewer "GitHub doesn't allow more requests right now" messages:** the launcher now loads the versions of all mods in one file instead of asking GitHub for every project. New versions can take about half an hour to show up. If the file is missing or too old, the launcher asks GitHub directly, as before
+
 ## 1.0.1
 
 - **Changelog** opens a window with what changed in every version of a mod, with the date and an Experimental or Installed mark. Before, the versions were squeezed into the side panel
