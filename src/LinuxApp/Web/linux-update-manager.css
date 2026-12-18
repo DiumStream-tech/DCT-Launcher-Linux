@@ -1,0 +1,11 @@
+.linux-update-manager{display:flex;flex-direction:column;gap:12px;padding:14px;border:1px solid var(--line2);border-radius:8px;background:var(--side)}
+.linux-update-manager-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px}
+.linux-update-manager-head b{font-size:17px}
+.linux-update-manager-head p{margin-top:3px;color:var(--dim);font-size:13px}
+.linux-update-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:4px 14px}
+.linux-update-choice{display:flex;align-items:center;gap:9px;min-height:38px;padding:5px 8px;border:1px solid var(--line);border-radius:5px;background:var(--rack);font-weight:400;cursor:pointer}
+.linux-update-choice input{flex:none;width:18px;height:18px;accent-color:var(--green)}
+.linux-update-choice span{overflow-wrap:anywhere;color:var(--ink);font-size:14px}
+.linux-update-manager .row{justify-content:flex-end}
+.linux-update-preferences{display:flex;flex-direction:column;gap:10px;padding-top:14px;border-top:1px solid var(--line)}
+.linux-update-preferences p{color:var(--dim);font-size:13px;line-height:1.45}
