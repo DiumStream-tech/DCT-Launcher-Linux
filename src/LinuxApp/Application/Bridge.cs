@@ -12,6 +12,7 @@ sealed class Bridge
     readonly Backups _backups;
     readonly Installer _installer;
     readonly Resets _resets;
+    readonly ModUpdateManager _updates;
     readonly SemaphoreSlim _one = new(1, 1);
     Game? _game;
     string? _zip; // ZIP the player picked and was asked about
@@ -19,6 +20,7 @@ sealed class Bridge
     int _busy;
     readonly string[] _args;
     bool _updated; // This start follows an update. Reported once.
+    const string RequiredSteamLaunchOption = "WINEDLLOVERRIDES=\"dwmapi=n,b\" %command%";
 
     string HiddenFile => Path.Combine(_env.DataDir, "hidden-report.txt"); // the game whose report the player closed
     string SettingsFile => Path.Combine(_env.DataDir, "game-folder.txt");
@@ -34,6 +36,7 @@ sealed class Bridge
         _ = Task.Run(async () => { await Task.Delay(_updated ? 5000 : 0); await _one.WaitAsync(); try { _releases.RemoveOldLaunchers(); } finally { _one.Release(); } });
         _installer = new Installer(env, _releases, _backups);
         _resets = new Resets(env, _backups);
+        _updates = new ModUpdateManager(env);
         var saved = File.Exists(SettingsFile) ? File.ReadAllText(SettingsFile).Trim() : null;
         var path = gamePath ?? (Game.IsGame(saved) ? saved : Game.Find());
         if (Game.IsGame(path))
@@ -83,7 +86,7 @@ sealed class Bridge
 
             object? result = null;
             await _one.WaitAsync();
-            var changes = cmd is not ("state" or "texts" or "checkLauncher" or "log" or "settings" or "open" or "dropZip" or "copyReport" or "hideReport" or "needs" or "profileCode");
+            var changes = cmd is not ("state" or "texts" or "checkLauncher" or "log" or "settings" or "open" or "dropZip" or "copyReport" or "copySteamLaunchOption" or "hideReport" or "needs" or "profileCode");
             if (changes) Interlocked.Increment(ref _busy);
             try { result = await Task.Run(() => Run(cmd, A, m, files)); }
             finally { if (changes) Interlocked.Decrement(ref _busy); _one.Release(); }
@@ -124,6 +127,9 @@ sealed class Bridge
                 var text = Report.Text(_platform.ProductVersion, Mods.List());
                 _platform.SetClipboard(text);
                 return null;
+            case "copySteamLaunchOption":
+                _platform.SetClipboard(RequiredSteamLaunchOption);
+                return null;
             case "hideReport": Util.WriteText(HiddenFile, a("run")); return null;
             case "checkLauncher":
             {
@@ -158,6 +164,18 @@ sealed class Bridge
                 o.Save(_env);
                 return o;
             }
+            case "setUpdatePaused":
+            {
+                var mod = Mods.Get(a("mod"));
+                _updates.SetPaused(mod.Id, m.GetProperty("paused").GetBoolean());
+                return null;
+            }
+            case "setIgnoredUpdate":
+            {
+                var mod = Mods.Get(a("mod"));
+                _updates.IgnoreVersion(mod.Id, a("version"));
+                return null;
+            }
 
             case "needs":
             {
@@ -176,7 +194,7 @@ sealed class Bridge
                 var release = (await _releases.Mods(false)).Mods.FirstOrDefault(x => x.Id == a("mod")) ?? throw new UserError(T("This mod is no longer available on GitHub."));
                 _env.RequireGameClosed();
                 var deps = await InstallNeeds(m);
-                return new { mod = Mods.Install(await _releases.Download(release), release.Id), deps };
+                return new { mod = InstallRelease(await _releases.Download(release), release.Id, "GitHub"), deps };
             }
             case "apply":
             {
@@ -199,8 +217,12 @@ sealed class Bridge
                 return saved != null;
             case "back":
             {
-                var safe = BackupForParts("Before going back to an older version of ", a("mod"));
-                return new { mod = Mods.GoBack(a("mod")), safe };
+                var id = a("mod");
+                var before = Mods.Get(id);
+                var safe = BackupForParts("Before going back to an older version of ", id);
+                var mod = Mods.GoBack(id);
+                _updates.Record(mod.Id, mod.Name, before.Version, mod.Version, "rollback", "local");
+                return new { mod, safe };
             }
             case "profileNew": return Profiles.Create(a("name"), m.GetProperty("allOff").GetBoolean());
             case "profileUse": return Profiles.Switch(a("profile"));
@@ -233,7 +255,7 @@ sealed class Bridge
                 var zip = _zip ?? throw new UserError(T("Choose the ZIP again."));
                 _env.RequireGameClosed();
                 var deps = await InstallNeeds(m);
-                var installed = Mods.Install(zip);
+                var installed = InstallRelease(zip, Mods.Inspect(zip).Id, "ZIP");
                 if (_zipTemporary) try { File.Delete(zip); } catch (IOException) { }
                 _zip = null;
                 _zipTemporary = false;
@@ -261,7 +283,8 @@ sealed class Bridge
             saves = b.Saves.Select(x => new { name = x.Name, bytes = x.Bytes }) }).ToList();
         var version = _platform.ProductVersion;
         if (_game is not { } g || !Game.IsGame(g.Root))
-            return new { version, game = (string?)null, backups, running = false };
+            return new { version, game = (string?)null, backups, running = false, advancedUpdates = true,
+                updatePreferences = _updates.Preferences, updateHistory = _updates.History };
 
         var store = new Store([], []);
         var kitLatest = "";
@@ -308,6 +331,9 @@ sealed class Bridge
             options = Options.Load(_env),
             missing = store.Missing,
             offline,
+            advancedUpdates = true,
+            updatePreferences = _updates.Preferences,
+            updateHistory = _updates.History,
             backups,
             documents = _env.DocumentsDir,
         };
@@ -371,7 +397,7 @@ sealed class Bridge
         foreach (var id in Ids(m, "deps").Reverse())
         {
             var r = store.FirstOrDefault(x => x.Id == id) ?? throw new UserError(T("This mod is no longer available on GitHub."));
-            var mod = Mods.Install(await _releases.Download(r), r.Id);
+            var mod = InstallRelease(await _releases.Download(r), r.Id, "GitHub");
             done.Add(mod.Name);
             if (!mod.On && mod.ChangesCode) ask.Add(mod.Name);
         }
@@ -384,6 +410,19 @@ sealed class Bridge
             done.Add(mod.Name);
         }
         return new { done, ask };
+    }
+
+    Mod InstallRelease(string zip, string id, string source)
+    {
+        var before = Mods.List().FirstOrDefault(x => x.Id == id);
+        var installed = Mods.Install(zip, id);
+        if (before != null && before.Version != installed.Version)
+        {
+            var comparison = Util.CompareVersions(installed.Version, before.Version);
+            var action = comparison > 0 ? "update" : "downgrade";
+            _updates.Record(installed.Id, installed.Name, before.Version, installed.Version, action, source);
+        }
+        return installed;
     }
 
     /// <summary>Saves lose the new parts and buildables of a mod that is off or gone, so they are copied first. False if there was nothing to do.</summary>

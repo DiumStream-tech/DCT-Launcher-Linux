@@ -3,6 +3,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>DctLauncher</RootNamespace>
     <AssemblyName>DctLauncher.CoreLinux</AssemblyName>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
@@ -11,6 +12,11 @@
   <!-- Only Linux-specific overrides live in CoreLinux.
        Unchanged business logic is compiled directly from the Windows Core source files. -->
   <ItemGroup>
+    <!-- List Linux overrides explicitly. This prevents a second wildcard include from compiling them twice. -->
+    <Compile Include="Platform/Common.cs" />
+    <Compile Include="Game/Game.cs" />
+    <Compile Include="Releases/Releases.cs" />
+    <Compile Include="Reports/Report.cs" />
     <Compile Include="../Core/Backups.cs" Link="Shared/Backups.cs" />
     <Compile Include="../Core/GameLog.cs" Link="Shared/GameLog.cs" />
     <Compile Include="../Core/Installer.cs" Link="Shared/Installer.cs" />
@@ -21,7 +27,12 @@
     <Compile Include="../Core/Resets.cs" Link="Shared/Resets.cs" />
     <Compile Include="../Core/Settings.cs" Link="Shared/Settings.cs" />
     <EmbeddedResource Include="../Core/lang/*.json"
+                      Exclude="../Core/lang/de.json"
                       Link="lang/%(Filename)%(Extension)"
+                      LogicalName="lang/%(Filename)%(Extension)"
+                      WithCulture="false" />
+    <!-- Linux-only locales stay here so upstream src/Core syncs cannot overwrite them. -->
+    <EmbeddedResource Include="lang/*.json"
                       LogicalName="lang/%(Filename)%(Extension)"
                       WithCulture="false" />
   </ItemGroup>

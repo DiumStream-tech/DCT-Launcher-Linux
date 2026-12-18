@@ -4,3 +4,5 @@ dist/
 .vs/
 publish/*
 docs/*
+!docs/PORTING.md
+!docs/UPDATE-GUIDE.md

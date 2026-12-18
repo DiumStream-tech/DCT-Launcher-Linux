@@ -11,6 +11,7 @@ static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        LinuxDesktopIntegration.Initialize(AppContext.BaseDirectory);
         string? Arg(string name) => Array.IndexOf(args, name) is var i and >= 0 && i + 1 < args.Length ? args[i + 1] : null;
         var data = Arg("--data");
         var env = data == null ? Env.Default() : new Env
@@ -32,7 +33,9 @@ static class Program
         using var server = new StaticFileServer(uiPath);
         server.Start();
 
+        var iconPath = Path.Combine(AppContext.BaseDirectory, "modrack-launcher.png");
         var window = new PhotinoWindow()
+            .SetIconFile(iconPath)
             .SetTitle("ModRack Launcher")
             .SetUseOsDefaultSize(false)
             .SetSize(new Size(1280, 860))

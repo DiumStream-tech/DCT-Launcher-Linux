@@ -8,6 +8,10 @@ OUTPUT="$ROOT_DIR/publish/linux-x64"
 command -v dotnet >/dev/null 2>&1 || { echo "Erreur : .NET SDK est introuvable." >&2; exit 1; }
 [[ -f "$PROJECT" ]] || { echo "Erreur : LinuxApp.csproj introuvable." >&2; exit 1; }
 
+echo '==> Nettoyage des anciens fichiers de compilation...'
+rm -rf "$ROOT_DIR/src/CoreLinux/bin" "$ROOT_DIR/src/CoreLinux/obj" \
+       "$ROOT_DIR/src/LinuxApp/bin" "$ROOT_DIR/src/LinuxApp/obj"
+
 echo '==> Restauration des dépendances Linux...'
 dotnet restore "$PROJECT" -r linux-x64
 
@@ -20,6 +24,20 @@ dotnet publish "$PROJECT" -c Release -r linux-x64 --self-contained false --no-re
 
 # The unchanged shared frontend from src/App/ui is linked by LinuxApp.csproj.
 [[ -f "$OUTPUT/ui/index.html" ]] || { echo 'Erreur : ui/index.html absent après publication.' >&2; exit 1; }
+[[ -f "$OUTPUT/ui/linux-update-manager.js" && -f "$OUTPUT/ui/linux-update-manager.css" ]] || {
+  echo 'Erreur : les fichiers du gestionnaire de mises à jour Linux sont absents.' >&2
+  exit 1
+}
+[[ -f "$OUTPUT/modrack-launcher.png" ]] || {
+  echo 'Erreur : l’icône PNG Linux est absente.' >&2
+  exit 1
+}
+for size in 48x48 128x128 256x256; do
+  [[ -f "$OUTPUT/icons/$size/apps/modrack-launcher.png" ]] || {
+    echo "Erreur : icône Linux $size absente." >&2
+    exit 1
+  }
+done
 chmod +x "$OUTPUT/ModRack-Launcher"
 echo "Build terminé : $OUTPUT"
 echo "Lancement : $OUTPUT/ModRack-Launcher"

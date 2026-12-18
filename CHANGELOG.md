@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.0.3
+
+### Advanced mod update management
+- Added a selectable update list so you can update only chosen mods or update all available mods.
+- Added a persistent history of successful updates, downgrades and rollbacks, including old/new versions, date and source.
+- Added per-mod controls to pause update notifications or ignore one exact release; newer releases are still offered.
+- Added in-app notifications when a newer mod release is detected while the launcher is open. Mod updates remain manual and are never installed in the background.
+- Kept the Linux-only update controls in `src/LinuxApp/Web/` and the update data manager in `src/LinuxApp/Updates/`; the shared Windows frontend and Core sources stay untouched.
+
+### Steam / Proton launch reminder
+- Added a permanent, localized Linux/Proton information note below the Play button. It displays `WINEDLLOVERRIDES="dwmapi=n,b" %command%` and the Steam Launch Options path.
+- The Play button continues to launch the game directly through Steam; no confirmation dialog or clipboard step is required.
+- The launcher does not read, edit, or automatically change Steam configuration; players add the option themselves.
+
+### Languages
+- Added the French (`fr`) translation and a Linux-specific German (`de`) override in `src/CoreLinux/lang/`; the original Windows German resource in `src/Core/lang/` remains unchanged.
+- Kept the English, German, and French UI keys synchronized, including the advanced update manager and the inline Proton reminder.
+
+### Linux updates
+- Embedded Linux-only German and French locale resources in `DctLauncher.CoreLinux.dll`; both ship inside the regular Linux application package.
+- Kept the existing Linux self-updater and its download, checksum verification, staging, replacement, backup and rollback flow unchanged. The translation is delivered as part of the normal application update.
+
+### Linux desktop icon
+- Fixed the generic Linux window/taskbar icon by using a Linux PNG derived from `src/App/app.ico`.
+- Set the GLib application ID to `modrack-launcher` before GTK initialization and register a matching per-user `modrack-launcher.desktop` entry plus hicolor icon sizes.
+- Added `StartupWMClass` for X11 desktop matching; no administrator privileges or Windows source changes are required.
+
+
 ## 1.0.2
 
 ### Linux Porting
@@ -133,3 +161,6 @@
 - Asks before a mod may change game code and backs up saves first
 - Save backups and restore
 - Tools for modders: templates, value search, checks, log, ZIP packing
+
+### Linux window icon
+- Bundled `src/App/app.ico` in the Linux application output and configured the Photino window to use it.

@@ -1,0 +1,2 @@
+/* Linux-only Proton launch-option reminder. */
+pre.linux-proton-command{overflow-wrap:anywhere;white-space:pre-wrap;padding:12px;border:1px solid var(--line2);border-radius:6px;background:var(--rack);color:var(--ink);font:13px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace}

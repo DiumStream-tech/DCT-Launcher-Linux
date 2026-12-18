@@ -12,14 +12,16 @@ This repository keeps the original Windows implementation as the source of truth
 - `src/LinuxApp/Application/`: Linux application entry point and UI command bridge.
 - `src/LinuxApp/Platform/`: Linux desktop services, dialogs, clipboard, and file opening.
 - `src/LinuxApp/Updater/`: Linux-specific self-update installation, backup, and rollback.
-- `src/LinuxApp/Web/`: local HTTP server and compatibility bridge for the shared frontend.
+- `src/LinuxApp/Updates/`: Linux-side persistence for mod update preferences and update history.
+- `src/LinuxApp/Web/`: local HTTP server, compatibility bridge, and a small Linux-only frontend extension injected at runtime.
 - `src/CoreLinux/Platform/`: Linux filesystem, environment, and process helpers.
 - `src/CoreLinux/Game/`, `Releases/`, and `Reports/`: Linux-specific game detection, launcher release handling, and diagnostics.
+- `src/CoreLinux/lang/`: Linux-only language resources, embedded by `CoreLinux.csproj` without changing the Windows source tree.
 - `src/CoreLinux/CoreLinux.csproj`: links unchanged business logic directly from `src/Core/` under the `Shared/` project folder.
 - `src/App/ui/`: the single shared frontend. Linux publishes this exact directory; it is not copied into `src/LinuxApp/`.
 - Windows self-update is not used by the Linux application. Linux uses its own updater implementation.
 
-The word “port” here means adapting platform APIs, libraries, filesystem paths, process handling, dialogs, clipboard, and update behavior—not translating the interface languages.
+The port adapts platform APIs, libraries, filesystem paths, process handling, dialogs, clipboard, and update behavior. Linux-only language resources are kept separate from the shared Windows source tree.
 
 ## Features
 
@@ -32,7 +34,12 @@ The word “port” here means adapting platform APIs, libraries, filesystem pat
 - Backs up and restores game saves.
 - Displays DCT ModKit and mod logs and prepares diagnostic reports.
 - Supports mod settings, validation, and reverting to a previous mod version.
+- Offers selective mod updates, update-all, a persistent update history, and per-mod notification preferences.
+- Keeps mod installation manual: pausing or ignoring a notification never silently installs or blocks a manual update.
 - Checks for Linux launcher updates, verifies downloaded release assets, and installs updates.
+- Shows a permanent Linux/Proton launch-option reminder below the Play button; the game still launches directly through Steam.
+- Uses a Linux PNG derived from the shared `src/App/app.ico` for the Photino window icon.
+- Registers a matching per-user `.desktop` entry and hicolor icons so Wayland/KDE/GNOME can associate the running window with the ModRack Launcher icon.
 
 ## Linux compatibility
 
@@ -165,21 +172,15 @@ To create the Linux release archive and its checksum locally:
 
 The package is written to `dist/`.
 
+## Linux desktop icon
+
+The Linux build converts the shared Windows icon (`src/App/app.ico`) into a Linux PNG in `src/LinuxApp/Assets/`. At startup, the launcher sets its GLib application ID to `modrack-launcher` before Photino initializes GTK, then registers `modrack-launcher.desktop` and the matching hicolor PNG sizes in the current user's XDG data directory. This is required by Wayland compositors such as KDE Plasma, which resolve application icons through a desktop entry whose basename matches the window's application ID. The registration is per-user and does not require `sudo`; it is refreshed if the launcher is moved.
+
 ## Steam and Proton
 
-**Required Steam launch option for mods on Linux:** to make the UE4SS / DCT ModKit mods load correctly through Proton, set the following launch option for DataCenter Tycoon:
+**Required Steam launch option for mods on Linux:** UE4SS and DCT ModKit need `WINEDLLOVERRIDES="dwmapi=n,b" %command%` to load correctly through Proton.
 
-```text
-WINEDLLOVERRIDES="dwmapi=n,b" %command%
-```
-
-To set it:
-
-1. Open Steam and go to your Library.
-2. Right-click **DataCenter Tycoon**, then select **Properties**.
-3. In **General**, find **Launch Options**.
-4. Paste the exact line above. Do not remove `%command%`.
-5. Close the Properties window and launch the game through Steam.
+A permanent note below **Play** displays the exact command: `WINEDLLOVERRIDES="dwmapi=n,b" %command%`. Add it manually in **Steam > Library > right-click DataCenter Tycoon > Properties > General > Launch Options**. The launcher does not read, edit, or automatically change Steam's configuration, and pressing **Play** still launches the game directly through Steam. Without this option, the game may start without loading UE4SS/DCT ModKit mods.
 
 - Steam libraries are discovered from supported native and Flatpak locations and `libraryfolders.vdf`.
 - The game runs as a Windows title through Steam/Proton.
@@ -191,6 +192,8 @@ To set it:
 The Linux launcher checks releases from this repository:
 
 `DiumStream-tech/DCT-Launcher-Linux`
+
+For game mods, the Linux update manager lets you select individual updates or update all currently notified mods. Successful version changes and rollbacks are recorded locally. You can pause update alerts for one mod or ignore one exact release; a newer release is shown again. In-app notifications appear when a newer release is detected while the launcher is open. Mod updates remain manual and are never installed in the background.
 
 When an update is available, the launcher downloads the Linux x64 archive, verifies its SHA-256 checksum, stages the new files, and replaces the installed application after the running process exits.
 
@@ -204,7 +207,9 @@ Downloads are checked against their published SHA-256 checksums. The launcher av
 
 ## Language
 
-The launcher currently includes the languages provided by its language resources. Mod descriptions and settings use the available translation supplied by each mod, with English text as the fallback.
+The launcher interface currently includes **English, German and French**. The automatic language option follows the desktop system language when a matching translation is available and otherwise falls back to English. You can also choose a language manually in **Settings**.
+
+The Linux package embeds the German and French locale resources from `src/CoreLinux/lang/`. The Linux-specific German file overrides the upstream German resource only in the Linux assembly; `src/Core/lang/de.json` remains unchanged for the Windows project. English is provided by the original UI strings and remains the fallback. All locale files ship inside the normal Linux release archive, so no separate language download or updater change is required. Mod descriptions and settings continue to use the translations supplied by each mod, with English text as the fallback.
 
 ## What the launcher changes
 
@@ -213,21 +218,21 @@ The launcher currently includes the languages provided by its language resources
 | `AITycoon/Binaries/Win64` | UE4SS and DCT ModKit files |
 | `DCTMods` | Installed mods, load order, code-patch permissions, and profiles |
 | User documents directory / `ModRack Launcher` | Backups, removed mods, and recovery copies |
-| XDG data directory / `ModRack Launcher` | Launcher settings and downloaded files |
+| XDG data directory / `ModRack Launcher` | Launcher settings, downloads, `mod-update-history.json`, and `mod-update-preferences.json` |
 
 The exact user-data locations follow the Linux desktop environment's XDG directory settings.
 
 ## GitHub Actions releases
 
 - `.github/workflows/linux-ci.yml` builds the Linux application on pushes and pull requests to `main`.
-- `.github/workflows/linux-release.yml` builds and publishes a GitHub Release when a semantic version tag such as `v1.0.2` is pushed.
+- `.github/workflows/linux-release.yml` builds and publishes a GitHub Release when a semantic version tag such as `v1.0.3` is pushed.
 - The release workflow uploads `ModRack-Launcher-linux-x64.tar.gz` and its `.sha256` sidecar.
 
 To publish a release:
 
 ```bash
-git tag v1.0.2
-git push origin v1.0.2
+git tag v1.0.3
+git push origin v1.0.3
 ```
 
 GitHub Actions then builds the Linux package and creates the release.

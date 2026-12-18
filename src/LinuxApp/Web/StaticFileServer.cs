@@ -103,7 +103,11 @@ sealed class StaticFileServer : IDisposable
                 var html = await File.ReadAllTextAsync(file, _stop.Token).ConfigureAwait(false);
                 var head = html.IndexOf("</head>", StringComparison.OrdinalIgnoreCase);
                 if (head < 0) throw new InvalidDataException("The shared launcher UI has no closing head tag.");
-                html = html.Insert(head, LinuxBridgeShim);
+                html = html.Insert(head, LinuxBridgeShim + "\n<link rel=\"stylesheet\" href=\"linux-update-manager.css\">\n<link rel=\"stylesheet\" href=\"linux-proton-warning.css\">");
+                const string sharedScript = "<script src=\"app.js\"></script>";
+                var script = html.IndexOf(sharedScript, StringComparison.OrdinalIgnoreCase);
+                if (script < 0) throw new InvalidDataException("The shared launcher UI has no app.js script tag.");
+                html = html.Insert(script + sharedScript.Length, "\n<script src=\"linux-update-manager.js\"></script>\n<script src=\"linux-proton-warning.js\"></script>");
                 bytes = Encoding.UTF8.GetBytes(html);
             }
             else
