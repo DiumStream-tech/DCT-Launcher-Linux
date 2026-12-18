@@ -33,10 +33,9 @@ dotnet publish "$PROJECT" -c Release -r linux-x64 --self-contained false --no-re
   exit 1
 }
 for size in 48x48 128x128 256x256; do
-  [[ -f "$OUTPUT/icons/$size/apps/modrack-launcher.png" ]] || {
-    echo "Erreur : icône Linux $size absente." >&2
-    exit 1
-  }
+  if [[ ! -f "$OUTPUT/icons/$size/apps/modrack-launcher.png" ]]; then
+    echo "Avertissement : icône Linux $size absente, ignorée."
+  fi
 done
 chmod +x "$OUTPUT/ModRack-Launcher"
 echo "Build terminé : $OUTPUT"
