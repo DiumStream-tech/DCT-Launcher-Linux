@@ -1,5 +1,5 @@
 
-name: Linux Release
+name: Release Main
 
 on:
   push:
@@ -11,7 +11,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: linux-release
+  group: release-main
   cancel-in-progress: false
 
 jobs:
@@ -34,7 +34,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
 
-      - name: Calculate next version
+      - name: Calculate next stable version
         id: version
         shell: bash
         run: |
@@ -68,8 +68,8 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
           echo "================================"
-          echo "Previous version: $LAST_TAG"
-          echo "Next version:     $TAG"
+          echo "Previous stable version: $LAST_TAG"
+          echo "Next stable version:     $TAG"
           echo "================================"
 
       - name: Restore
@@ -108,16 +108,16 @@ jobs:
           sha256sum dist/ModRack-Launcher-linux-x64.tar.gz \
             > dist/ModRack-Launcher-linux-x64.tar.gz.sha256
 
-      - name: Publish GitHub Release
+      - name: Publish stable GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          name: ModRack Launcher ${{ steps.version.outputs.tag }} (Linux)
+          name: DCT Launcher ${{ steps.version.outputs.tag }} (Linux)
           body: |
-            # ModRack Launcher ${{ steps.version.outputs.tag }} - Linux
+            # DCT Launcher ${{ steps.version.outputs.tag }} - Linux
 
-            Automatically generated Linux release.
+            Automatically generated stable Linux release.
 
             ## Installation
 
@@ -127,6 +127,7 @@ jobs:
 
             SHA-256 checksum is provided in the `.sha256` file.
           generate_release_notes: true
+          prerelease: false
           make_latest: true
           files: |
             dist/ModRack-Launcher-linux-x64.tar.gz

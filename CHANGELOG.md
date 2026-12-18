@@ -1,6 +1,13 @@
 
 # Changelog
 
+## 1.0.6
+
+### Stable launcher auto-updates
+- Launcher self-updates now ignore GitHub Pre-releases.
+- Development tags such as `vX.Y.Z-Dev` are not considered for stable updates.
+
+
 ## 1.0.5
 
 ### Upstream 1.0.2 integration

@@ -142,9 +142,8 @@ public sealed partial class Releases
 
     /// <summary>Linux releases publish a checksummed tar.gz containing the complete application directory.</summary>
     public static Release? ParseLauncher(string json) =>
-        Parse(json, Source.Launcher, LauncherId, LinuxAssetName)
-            .OrderBy(r => r.Experimental)
-            .ThenByDescending(r => r.Version, Comparer<string>.Create(Util.CompareVersions))
+        Parse(json, Source.Launcher, LauncherId, LinuxAssetName, stableOnly: true)
+            .OrderByDescending(r => r.Version, Comparer<string>.Create(Util.CompareVersions))
             .FirstOrDefault();
 
     public const string LinuxAssetName = "ModRack-Launcher-linux-x64.tar.gz";
@@ -320,7 +319,7 @@ public sealed partial class Releases
     }
 
     /// <summary>Newest release per id; a pre-release only counts if there is no finished one. Tags are "Id-v1.2.3", or "v1.2.3" when the repo holds one thing (soleId).</summary>
-    public static List<Release> Parse(string json, Source source, string? soleId = null, string? asset = null)
+    public static List<Release> Parse(string json, Source source, string? soleId = null, string? asset = null, bool stableOnly = false)
     {
         var best = new Dictionary<string, Release>(StringComparer.OrdinalIgnoreCase);
         var news = new Dictionary<string, List<News>>(StringComparer.OrdinalIgnoreCase);
@@ -332,6 +331,13 @@ public sealed partial class Releases
             var id = soleId ?? m.Groups["id"].Value;
             if (!m.Success || id == "" || (r.TryGetProperty("draft", out var d) && d.ValueKind == JsonValueKind.True)) continue;
             if (source.Mods != null && !source.Mods.Contains(id, StringComparer.OrdinalIgnoreCase)) continue;
+
+            // The Linux launcher self-update channel is stable-only:
+            // reject GitHub pre-releases even when their tag looks like a stable version.
+            // Tags with suffixes such as -Dev are already rejected by the strict tag regex above.
+            var pre = r.TryGetProperty("prerelease", out var releasePre) && releasePre.ValueKind == JsonValueKind.True;
+            if (stableOnly && pre) continue;
+
             var version = m.Groups["v"].Value;
             // Every version counts, also those whose asset is not offered any more.
             foreach (var a in r.GetProperty("assets").EnumerateArray())
@@ -345,7 +351,6 @@ public sealed partial class Releases
                 if (a.Str("name") != (asset ?? $"{id}-v{version}.zip") || !Regex.IsMatch(digest, @"^sha256:[0-9a-fA-F]{64}\z") ||
                     !source.Holds(url, "releases/download/")) continue;
                 if (!news.TryGetValue(id, out var all)) news[id] = all = [];
-                var pre = r.TryGetProperty("prerelease", out var p) && p.ValueKind == JsonValueKind.True;
                 var published = r.TryGetProperty("published_at", out var at) && at.ValueKind == JsonValueKind.String && at.TryGetDateTime(out var t) ? t.ToUniversalTime() : default;
                 all.Add(new News(version, Changes(r.Str("body") ?? ""), published, pre));
                 if (best.TryGetValue(id, out var old) &&
