@@ -99,16 +99,25 @@ public sealed partial class Releases
     // The approved community repos. Adding one there needs no new launcher version.
     // After a move to the other own account the old address may be gone, so the new one is asked then.
     static readonly string[] SourceLists = [.. Source.OwnAccounts.Select(a => $"https://raw.githubusercontent.com/{a}/DCT-Mods/main/sources.json")];
+    // The release lists of all projects in one file, written every 15 minutes by a GitHub Action in DCT-Mods (tools/build_index.py).
+    // Files like this don't count towards GitHub's limit of 60 API requests per hour.
+    static readonly string[] IndexUrls = [.. Source.OwnAccounts.Select(a => $"https://raw.githubusercontent.com/{a}/DCT-Mods/index/index.json")];
+    /// <summary>An older index means that the Action doesn't run any more. The projects are asked directly then.</summary>
+    static readonly TimeSpan MaxIndexAge = TimeSpan.FromHours(3);
     const long MaxDownload = 64 * 1024 * 1024, MaxLauncher = 256 * 1024 * 1024;
     const string LauncherId = "DCT-Launcher";
     static readonly TimeSpan Pause = TimeSpan.FromMinutes(5);
     // Every look for new mods asks once per repo, and GitHub allows 60 requests per hour. So a list this new is not asked for again.
-    static readonly TimeSpan JustLoaded = TimeSpan.FromMinutes(2);
+    static readonly TimeSpan JustLoaded = TimeSpan.FromMinutes(2), StillNew = TimeSpan.FromMinutes(15);
     readonly string? _sourcesFile;
     /// <param name="Until">When GitHub allows requests again (UTC), or null if something else went wrong.</param>
     sealed record Failure(DateTime At, DateTime? Until);
     readonly ConcurrentDictionary<string, Failure> _failed = new();
     Failure? _limit;
+    sealed record ReleaseIndex(DateTime Time, Dictionary<string, string> Repos);
+    readonly SemaphoreSlim _indexOne = new(1, 1);
+    ReleaseIndex? _index;
+    DateTime _indexAsked;
     readonly string _cache;
     readonly HttpClient _http;
 
@@ -179,7 +188,77 @@ public sealed partial class Releases
         catch (Exception e) when (e is IOException or JsonException) { throw new UserError(F($"The local sources.json can't be read. {e.Message}")); }
     }
 
-    Task<string> Fetch(Source s, bool refresh, bool paused = false) =>
+    async Task<string> Fetch(Source s, bool refresh, bool paused = false)
+    {
+        var file = CacheFile(s.Repo.Replace('/', '~'));
+        if (IsNew(file, refresh)) return File.ReadAllText(file);
+        if (await Index(refresh) is { } index && s.Homes.Select(h => index.Repos.GetValueOrDefault(h)).FirstOrDefault(j => j != null) is { } json)
+        {
+            // A list that was asked for directly may be newer than the index. The file gets the time of the index, so this can be compared.
+            if (File.Exists(file) && File.GetLastWriteTimeUtc(file) >= index.Time)
+            {
+                _failed.TryRemove(s.Repo, out _);
+                return File.ReadAllText(file);
+            }
+            try
+            {
+                Parse(json, s);
+                Util.WriteText(file, json);
+                // Never in the future: with a wrong clock the file would count as new for too long.
+                if (index.Time < DateTime.UtcNow) File.SetLastWriteTimeUtc(file, index.Time);
+                _failed.TryRemove(s.Repo, out _);
+                return json;
+            }
+            catch (Exception e) when (e is JsonException or InvalidOperationException or KeyNotFoundException or FormatException) { }
+        }
+        return await Ask(s, refresh, paused);
+    }
+
+    /// <summary>The index, or null if there is none that can be used. Asked for once for all projects, also when that fails.</summary>
+    async Task<ReleaseIndex?> Index(bool refresh)
+    {
+        await _indexOne.WaitAsync();
+        try
+        {
+            if (DateTime.UtcNow - _indexAsked >= (refresh ? JustLoaded : StillNew))
+            {
+                _index = await LoadIndex();
+                _indexAsked = DateTime.UtcNow;
+            }
+            return _index != null && DateTime.UtcNow - _index.Time < MaxIndexAge ? _index : null;
+        }
+        finally { _indexOne.Release(); }
+    }
+
+    async Task<ReleaseIndex?> LoadIndex()
+    {
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            foreach (var url in IndexUrls)
+            {
+                using var res = await _http.GetAsync(url, cts.Token);
+                if (res.StatusCode == HttpStatusCode.NotFound) continue;
+                using var doc = JsonDocument.Parse(await res.EnsureSuccessStatusCode().Content.ReadAsStringAsync(cts.Token));
+                var repos = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var r in doc.RootElement.GetProperty("repos").EnumerateObject()) repos[r.Name] = r.Value.GetRawText();
+                return new ReleaseIndex(doc.RootElement.GetProperty("time").GetDateTime().ToUniversalTime(), repos);
+            }
+        }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or JsonException or InvalidOperationException or KeyNotFoundException or FormatException) { }
+        return null;
+    }
+
+    string CacheFile(string name) => Path.Combine(_cache, name + ".json");
+
+    static bool IsNew(string file, bool refresh)
+    {
+        var age = File.Exists(file) ? DateTime.UtcNow - File.GetLastWriteTimeUtc(file) : TimeSpan.MaxValue;
+        return refresh ? age >= TimeSpan.Zero && age < JustLoaded : age < StillNew;
+    }
+
+    /// <summary>Asks GitHub's API for one project.</summary>
+    Task<string> Ask(Source s, bool refresh, bool paused) =>
         Fetch(s.Repo.Replace('/', '~'), [.. s.Homes.OrderBy(h => h.Equals(s.Repo, StringComparison.OrdinalIgnoreCase) ? 0 : 1)
             .Select(h => $"https://api.github.com/repos/{h}/releases?per_page=100")], j => Parse(j, s), refresh, paused);
 
@@ -187,9 +266,8 @@ public sealed partial class Releases
     async Task<string> Fetch(string name, string[] urls, Action<string> check, bool refresh, bool paused, string? ifMissing = null)
     {
         var url = urls[0];
-        var file = Path.Combine(_cache, name + ".json");
-        var age = File.Exists(file) ? DateTime.UtcNow - File.GetLastWriteTimeUtc(file) : TimeSpan.MaxValue;
-        if (refresh ? age >= TimeSpan.Zero && age < JustLoaded : age < TimeSpan.FromMinutes(15)) return File.ReadAllText(file);
+        var file = CacheFile(name);
+        if (IsNew(file, refresh)) return File.ReadAllText(file);
         if (paused && !refresh) return File.Exists(file) ? File.ReadAllText(file) : throw new UserError(T("Not asked again yet."));
         var api = url.StartsWith("https://api.github.com/", StringComparison.Ordinal);
         DateTime? until = null;
@@ -250,11 +328,20 @@ public sealed partial class Releases
         using var doc = JsonDocument.Parse(json);
         foreach (var r in doc.RootElement.EnumerateArray())
         {
-            var m = Regex.Match(r.Str("tag_name") ?? "", @"^(?:(?<id>[\w-]+)-)?v(?<v>\d+(\.\d+)*)$");
+            var m = Regex.Match(r.Str("tag_name") ?? "", @"^(?:(?<id>[\w-]+)-)?v(?<v>\d+(\.\d+)*)(?<channel>-Dev)?$", RegexOptions.IgnoreCase);
             var id = soleId ?? m.Groups["id"].Value;
             if (!m.Success || id == "" || (r.TryGetProperty("draft", out var d) && d.ValueKind == JsonValueKind.True)) continue;
+
+            // The Linux launcher running from the dev branch must only see explicit -Dev tags.
+            // Stable launcher releases and unrelated pre-releases are never offered here.
+            var isLauncher = string.Equals(id, LauncherId, StringComparison.OrdinalIgnoreCase);
+            var isPreRelease = r.TryGetProperty("prerelease", out var releasePre) && releasePre.ValueKind == JsonValueKind.True;
+            var isDevTag = m.Groups["channel"].Success;
+            if (isLauncher && (!isDevTag || !isPreRelease)) continue;
+            if (!isLauncher && isDevTag) continue;
+
             if (source.Mods != null && !source.Mods.Contains(id, StringComparer.OrdinalIgnoreCase)) continue;
-            var version = m.Groups["v"].Value;
+            var version = m.Groups["v"].Value + m.Groups["channel"].Value;
             // Every version counts, also those whose asset is not offered any more.
             foreach (var a in r.GetProperty("assets").EnumerateArray())
                 if (Regex.IsMatch(a.Str("name") ?? "", $@"^{Regex.Escape(id)}-v\d+(\.\d+)*\.zip\z", RegexOptions.IgnoreCase)
