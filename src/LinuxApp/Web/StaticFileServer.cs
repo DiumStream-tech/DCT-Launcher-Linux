@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -45,6 +46,11 @@ sealed class StaticFileServer : IDisposable
 """;
     readonly HttpListener _listener = new();
     readonly CancellationTokenSource _stop = new();
+    readonly SemaphoreSlim _requests = new(8, 8);
+    readonly ConcurrentDictionary<string, byte[]> _assetCache = new(StringComparer.Ordinal);
+    readonly ConcurrentDictionary<int, Task> _workers = new();
+    int _nextWorkerId;
+    long _cachedBytes;
     Task? _loop;
 
     public string BaseUrl { get; }
@@ -77,7 +83,23 @@ sealed class StaticFileServer : IDisposable
             try { context = await _listener.GetContextAsync().ConfigureAwait(false); }
             catch (HttpListenerException) when (_stop.IsCancellationRequested) { break; }
             catch (ObjectDisposedException) { break; }
-            _ = Task.Run(() => Respond(context));
+
+            // This server only serves a small local UI. Bound concurrency to avoid
+            // unbounded Task creation from local browser requests.
+            if (!_requests.Wait(0))
+            {
+                try { context.Response.StatusCode = 503; context.Response.Close(); } catch { }
+                continue;
+            }
+            var worker = Task.Run(async () =>
+            {
+                try { await Respond(context).ConfigureAwait(false); }
+                finally { _requests.Release(); }
+            });
+            var workerId = Interlocked.Increment(ref _nextWorkerId);
+            _workers[workerId] = worker;
+            _ = worker.ContinueWith(completed => { _workers.TryRemove(workerId, out _); },
+                CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         }
     }
 
@@ -85,12 +107,33 @@ sealed class StaticFileServer : IDisposable
     {
         try
         {
-            var relative = Uri.UnescapeDataString(context.Request.Url?.AbsolutePath.TrimStart('/') ?? "");
+            var request = context.Request;
+            if (request.HttpMethod is not ("GET" or "HEAD") ||
+                request.Url == null ||
+                !IPAddress.TryParse(request.Url.Host, out var address) ||
+                !IPAddress.IsLoopback(address))
+            {
+                context.Response.StatusCode = 400;
+                context.Response.Close();
+                return;
+            }
+
+            var raw = request.Url.AbsolutePath;
+            string relative;
+            try { relative = Uri.UnescapeDataString(raw.TrimStart('/')); }
+            catch (UriFormatException) { context.Response.StatusCode = 400; context.Response.Close(); return; }
             if (relative.Length == 0) relative = "index.html";
+            if (relative.Contains('\\') || relative.Contains('\0'))
+            {
+                context.Response.StatusCode = 400;
+                context.Response.Close();
+                return;
+            }
+
             var file = Path.GetFullPath(Path.Combine(_root, relative.Replace('/', Path.DirectorySeparatorChar)));
-            var prefix = _root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-            if (!file.StartsWith(prefix, StringComparison.Ordinal)
-                || !File.Exists(file))
+            if (!LauncherDiagnostics.IsPathInside(_root, file) ||
+                LauncherDiagnostics.HasSymlinkInPath(_root, file) ||
+                !File.Exists(file))
             {
                 context.Response.StatusCode = 404;
                 context.Response.Close();
@@ -112,7 +155,25 @@ sealed class StaticFileServer : IDisposable
             }
             else
             {
-                bytes = await File.ReadAllBytesAsync(file, _stop.Token).ConfigureAwait(false);
+                if (_assetCache.TryGetValue(file, out var cached)) bytes = cached;
+                else
+                {
+                    var info = new FileInfo(file);
+                    if (info.Length > 32 * 1024 * 1024)
+                    {
+                        context.Response.StatusCode = 413;
+                        context.Response.Close();
+                        return;
+                    }
+                    bytes = await File.ReadAllBytesAsync(file, _stop.Token).ConfigureAwait(false);
+                    // The UI bundle is immutable for this process lifetime. Cache small
+                    // assets to avoid repeated disk I/O, with a strict total memory budget.
+                    if (bytes.Length <= 16 * 1024 * 1024 &&
+                        Interlocked.Add(ref _cachedBytes, bytes.Length) <= 64L * 1024 * 1024)
+                        _assetCache.TryAdd(file, bytes);
+                    else if (bytes.Length <= 16 * 1024 * 1024)
+                        Interlocked.Add(ref _cachedBytes, -bytes.Length);
+                }
             }
             context.Response.StatusCode = 200;
             context.Response.ContentType = Path.GetExtension(file).ToLowerInvariant() switch
@@ -127,13 +188,22 @@ sealed class StaticFileServer : IDisposable
                 ".json" => "application/json; charset=utf-8",
                 _ => "application/octet-stream",
             };
-            context.Response.ContentLength64 = bytes.Length;
             context.Response.Headers[HttpResponseHeader.CacheControl] = "no-store";
-            await context.Response.OutputStream.WriteAsync(bytes, _stop.Token).ConfigureAwait(false);
+            context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+            context.Response.Headers["Content-Security-Policy"] = "default-src 'self' 'unsafe-inline' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
+            context.Response.ContentLength64 = bytes.Length;
+            if (request.HttpMethod != "HEAD")
+                await context.Response.OutputStream.WriteAsync(bytes, _stop.Token).ConfigureAwait(false);
             context.Response.Close();
         }
-        catch (Exception e) when (e is IOException or HttpListenerException or OperationCanceledException or ObjectDisposedException)
+        catch (Exception e) when (e is IOException or HttpListenerException or OperationCanceledException or ObjectDisposedException or UnauthorizedAccessException)
         {
+            LauncherDiagnostics.Log("http-server", e);
+            try { context.Response.Abort(); } catch { }
+        }
+        catch (Exception e)
+        {
+            LauncherDiagnostics.Log("http-server-unexpected", e);
             try { context.Response.Abort(); } catch { }
         }
     }
@@ -142,7 +212,14 @@ sealed class StaticFileServer : IDisposable
     {
         _stop.Cancel();
         _listener.Close();
-        try { _loop?.Wait(TimeSpan.FromSeconds(1)); } catch (AggregateException) { }
-        _stop.Dispose();
+        try { _loop?.Wait(TimeSpan.FromSeconds(2)); } catch (AggregateException) { }
+        var workers = _workers.Values.ToArray();
+        try { Task.WaitAll(workers, TimeSpan.FromSeconds(2)); } catch (AggregateException) { }
+        _assetCache.Clear();
+        if (workers.All(worker => worker.IsCompleted))
+        {
+            _requests.Dispose();
+            _stop.Dispose();
+        }
     }
 }

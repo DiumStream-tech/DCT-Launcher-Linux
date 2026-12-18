@@ -117,7 +117,23 @@ public sealed partial class Releases
     {
         _sourcesFile = sourcesFile;
         _cache = Path.Combine(env.DataDir, "cache");
-        _http = handler == null ? new HttpClient() : new HttpClient(handler);
+        try
+        {
+            Directory.CreateDirectory(_cache);
+            Util.SetPrivateDirectory(_cache);
+            foreach (var partial in Directory.EnumerateFiles(_cache, "*.part"))
+                try { if (DateTime.UtcNow - File.GetLastWriteTimeUtc(partial) > TimeSpan.FromDays(1)) File.Delete(partial); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        _http = handler == null
+            ? new HttpClient(new SocketsHttpHandler
+            {
+                MaxConnectionsPerServer = 4,
+                PooledConnectionLifetime = TimeSpan.FromMinutes(10),
+                ConnectTimeout = TimeSpan.FromSeconds(15),
+            })
+            : new HttpClient(handler);
         _http.MaxResponseContentBufferSize = 32 * 1024 * 1024;
         _http.Timeout = TimeSpan.FromMinutes(5);
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("ModRack-Launcher");
@@ -351,17 +367,24 @@ public sealed partial class Releases
     public async Task<string> Download(Release r)
     {
         Directory.CreateDirectory(_cache);
+        Util.SetPrivateDirectory(_cache);
         var extension = r.Id == LauncherId ? ".tar.gz" : ".zip";
+        if (r.Sha256.Length != 64 || !r.Sha256.All(Uri.IsHexDigit) ||
+            !Uri.TryCreate(r.Url, UriKind.Absolute, out var downloadUri) || downloadUri.Scheme != Uri.UriSchemeHttps)
+            throw new UserError(T("The download metadata is invalid. Nothing was downloaded."));
         var file = Path.Combine(_cache, $"{r.Id}-{r.Sha256[..12]}{extension}");
-        if (File.Exists(file) && Util.Sha256(file) == r.Sha256) return file;
-        var tmp = file + ".part";
+        if (File.Exists(file) && Util.Sha256Matches(file, r.Sha256)) return file;
+        var tmp = file + "." + Guid.NewGuid().ToString("N") + ".part";
         try
         {
             using var res = await _http.GetAsync(r.Url, HttpCompletionOption.ResponseHeadersRead);
+            if (res.RequestMessage?.RequestUri?.Scheme != Uri.UriSchemeHttps)
+                throw new UserError(T("The download redirected to an insecure address. Nothing was installed."));
             res.EnsureSuccessStatusCode();
             await using (var src = await res.Content.ReadAsStreamAsync())
-            await using (var dst = File.Create(tmp))
+            await using (var dst = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan))
             {
+                Util.SetPrivateFile(tmp);
                 var buf = new byte[81920];
                 long total = 0;
                 int n;
@@ -371,7 +394,8 @@ public sealed partial class Releases
                     await dst.WriteAsync(buf.AsMemory(0, n));
                 }
             }
-            if (Util.Sha256(tmp) != r.Sha256)
+            Util.SetPrivateFile(tmp);
+            if (!Util.Sha256Matches(tmp, r.Sha256))
                 throw new UserError(F($"The download of {r.Title} is damaged or was changed. Nothing was installed. Try again."));
             File.Move(tmp, file, true);
             return file;

@@ -49,12 +49,13 @@ sealed class Bridge
     public async Task Handle(string json, List<string> files)
     {
         var id = 0;
+        var cmd = "";
         try
         {
             using var doc = JsonDocument.Parse(json);
             var m = doc.RootElement.Clone();
             id = m.GetProperty("id").GetInt32();
-            var cmd = m.Str("cmd") ?? "";
+            cmd = m.Str("cmd") ?? "";
             string A(string name) => m.Str(name) ?? "";
 
             if (cmd == "chooseFolder") { ChooseFolder(); _send(new { id, ok = true }); return; }
@@ -78,8 +79,10 @@ sealed class Bridge
                 if (bytes.Length > 128 * 1024 * 1024) throw new UserError(T("This ZIP is too large to import."));
                 var importDir = Path.Combine(_env.DataDir, "imports");
                 Directory.CreateDirectory(importDir);
+                LauncherDiagnostics.SetPrivateDirectory(importDir);
                 var imported = Path.Combine(importDir, Guid.NewGuid().ToString("N") + ".zip");
                 await File.WriteAllBytesAsync(imported, bytes);
+                LauncherDiagnostics.SetPrivateFile(imported);
                 files = [imported];
             }
             if (cmd == "running") { _send(new { id, ok = true, result = _env.IsGameRunning() }); return; }
@@ -94,6 +97,7 @@ sealed class Bridge
         }
         catch (Exception e)
         {
+            LauncherDiagnostics.Log("bridge-command", e, $"command={cmd}");
             _send(new { id, ok = false, error = e switch
             {
                 UserError => e.Message,

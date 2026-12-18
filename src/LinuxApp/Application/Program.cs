@@ -11,6 +11,14 @@ static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        LauncherDiagnostics.Initialize();
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+            LauncherDiagnostics.Log("unhandled-exception", e.ExceptionObject as Exception);
+        TaskScheduler.UnobservedTaskException += (_, e) =>
+        {
+            LauncherDiagnostics.Log("unobserved-task-exception", e.Exception);
+            e.SetObserved();
+        };
         LinuxDesktopIntegration.Initialize(AppContext.BaseDirectory);
         string? Arg(string name) => Array.IndexOf(args, name) is var i and >= 0 && i + 1 < args.Length ? args[i + 1] : null;
         var data = Arg("--data");
@@ -21,6 +29,8 @@ static class Program
             SavesDir = Path.Combine(data, "saves"),
         };
 
+        Directory.CreateDirectory(env.DataDir);
+        LauncherDiagnostics.SetPrivateDirectory(env.DataDir);
         Lang.Load(env);
         using var mutex = new Mutex(true, data == null ? "DCT-Launcher" : "DCT-Launcher-test", out var first);
         if (!first)

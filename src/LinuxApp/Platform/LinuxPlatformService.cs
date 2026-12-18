@@ -6,7 +6,7 @@ namespace DctLauncher;
 /// <summary>Linux desktop integration for Bazzite, Fedora and other desktop Linux distributions.</summary>
 sealed class LinuxPlatformService : IPlatformService
 {
-    public string ProductVersion => Assembly.GetEntryAssembly()?.GetName().Version?.ToString(3) ?? "1.0.3";
+    public string ProductVersion => Assembly.GetEntryAssembly()?.GetName().Version?.ToString(3) ?? "1.0.4";
 
     readonly LinuxUpdater _updater = new();
     public bool CanSelfUpdate => _updater.CanSelfUpdate;
@@ -38,8 +38,13 @@ sealed class LinuxPlatformService : IPlatformService
             using var process = new Process { StartInfo = new ProcessStartInfo(executable) { RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true } };
             foreach (var argument in arguments) process.StartInfo.ArgumentList.Add(argument);
             if (!process.Start()) return (true, null);
-            var value = process.StandardOutput.ReadToEnd().Trim();
-            process.WaitForExit();
+            var outputTask = process.StandardOutput.ReadToEndAsync();
+            if (!process.WaitForExit(15000))
+            {
+                try { process.Kill(true); } catch { }
+                return (true, null);
+            }
+            var value = outputTask.GetAwaiter().GetResult().Trim();
             return (true, process.ExitCode == 0 && value.Length > 0 ? value : null);
         }
         catch (System.ComponentModel.Win32Exception) { return (false, null); }

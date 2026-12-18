@@ -1,4 +1,3 @@
-
 name: Linux Release
 
 on:
@@ -46,11 +45,8 @@ jobs:
             VERSION="1.0.0"
           else
             VERSION="${LAST_TAG#v}"
-
             IFS='.' read -r MAJOR MINOR PATCH <<< "$VERSION"
-
             PATCH=$((PATCH + 1))
-
             VERSION="$MAJOR.$MINOR.$PATCH"
           fi
 
@@ -69,41 +65,15 @@ jobs:
           echo "Next version:     $TAG"
           echo "================================"
 
-      - name: Restore
+      - name: Build Linux packages
+        env:
+          APP_VERSION: ${{ steps.version.outputs.version }}
         run: |
-          dotnet restore src/LinuxApp/LinuxApp.csproj -r linux-x64
+          chmod +x ./build.sh
+          ./build.sh --package
 
-      - name: Build
-        run: |
-          dotnet build src/LinuxApp/LinuxApp.csproj \
-            -c Release \
-            -r linux-x64 \
-            --no-restore \
-            -p:Version=${{ steps.version.outputs.version }}
-
-      - name: Publish Linux x64
-        run: |
-          dotnet publish src/LinuxApp/LinuxApp.csproj \
-            -c Release \
-            -r linux-x64 \
-            --self-contained false \
-            -p:Version=${{ steps.version.outputs.version }} \
-            --no-restore \
-            -o publish/linux-x64
-
-          test -f publish/linux-x64/ui/index.html
-
-          chmod +x publish/linux-x64/ModRack-Launcher
-
-      - name: Create release archive
-        run: |
-          mkdir -p dist
-
-          tar -czf dist/ModRack-Launcher-linux-x64.tar.gz \
-            -C publish/linux-x64 .
-
-          sha256sum dist/ModRack-Launcher-linux-x64.tar.gz \
-            > dist/ModRack-Launcher-linux-x64.tar.gz.sha256
+          test -s publish/ModRack-Launcher-linux-x64.tar.gz
+          test -s publish/ModRack-Launcher-linux-x64.tar.gz.sha256
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -112,19 +82,9 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: ModRack Launcher ${{ steps.version.outputs.tag }} (Linux)
           body: |
-            # ModRack Launcher ${{ steps.version.outputs.tag }} - Linux
-
-            Automatically generated Linux release.
-
-            ## Installation
-
-            Download `ModRack-Launcher-linux-x64.tar.gz` and extract it.
-
-            ## Verification
-
-            SHA-256 checksum is provided in the `.sha256` file.
-          generate_release_notes: true
+            [View the changelog](https://github.com/DiumStream-tech/DCT-Launcher-Linux/blob/main/CHANGELOG.md)
+          generate_release_notes: false
           make_latest: true
           files: |
-            dist/ModRack-Launcher-linux-x64.tar.gz
-            dist/ModRack-Launcher-linux-x64.tar.gz.sha256
+            publish/ModRack-Launcher-linux-x64.tar.gz
+            publish/ModRack-Launcher-linux-x64.tar.gz.sha256

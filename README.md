@@ -6,9 +6,9 @@ This project is an independent community fork of [ModworksDCT/DCT-Launcher](http
 
 ## Porting architecture
 
-This repository keeps the original Windows implementation as the source of truth. `src/App/` and `src/Core/` are not modified for Linux. When the original project changes, those folders are synchronized from upstream, then only the Linux compatibility layer is reviewed and updated.
+DCT Launcher Linux is an independently maintained Linux fork of the original project. It preserves the fork lineage and applicable license notices, but its codebase, features and release schedule can evolve independently. Upstream changes are reviewed and selectively ported; folders are never synchronized blindly.
 
-- `src/App/` and `src/Core/`: original Windows project files; do not edit in this fork.
+- `src/App/` and `src/Core/`: inherited project code that may be independently maintained and refactored in this fork.
 - `src/LinuxApp/Application/`: Linux application entry point and UI command bridge.
 - `src/LinuxApp/Platform/`: Linux desktop services, dialogs, clipboard, and file opening.
 - `src/LinuxApp/Updater/`: Linux-specific self-update installation, backup, and rollback.
@@ -17,7 +17,7 @@ This repository keeps the original Windows implementation as the source of truth
 - `src/CoreLinux/Platform/`: Linux filesystem, environment, and process helpers.
 - `src/CoreLinux/Game/`, `Releases/`, and `Reports/`: Linux-specific game detection, launcher release handling, and diagnostics.
 - `src/CoreLinux/lang/`: Linux-only language resources, embedded by `CoreLinux.csproj` without changing the Windows source tree.
-- `src/CoreLinux/CoreLinux.csproj`: links unchanged business logic directly from `src/Core/` under the `Shared/` project folder.
+- `src/CoreLinux/CoreLinux.csproj`: Linux Core project that currently links selected shared business-logic files from `src/Core/`; this boundary may evolve as the fork becomes more independent.
 - `src/App/ui/`: the single shared frontend. Linux publishes this exact directory; it is not copied into `src/LinuxApp/`.
 - Windows self-update is not used by the Linux application. Linux uses its own updater implementation.
 
@@ -225,13 +225,13 @@ The exact user-data locations follow the Linux desktop environment's XDG directo
 ## GitHub Actions releases
 
 - `.github/workflows/linux-ci.yml` builds the Linux application on pushes and pull requests to `main`.
-- `.github/workflows/linux-release.yml` builds and publishes a GitHub Release when a semantic version tag such as `v1.0.3` is pushed.
+- `.github/workflows/linux-release.yml` builds and publishes a GitHub Release when a semantic version tag such as `v1.0.4` is pushed.
 - The release workflow uploads `ModRack-Launcher-linux-x64.tar.gz` and its `.sha256` sidecar.
 
 To publish a release:
 
 ```bash
-git tag v1.0.3
+git tag v1.0.4
 git push origin v1.0.3
 ```
 
