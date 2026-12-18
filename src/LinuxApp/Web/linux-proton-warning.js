@@ -13,13 +13,25 @@
       h("div.row", {},
         h("button.alt", { type: "button", onclick: () => run("copySteamLaunchOption").then((result) => result !== false && say(t("Steam command copied to clipboard."))) }, t("Copy command")),
         h("button.alt", { type: "button", onclick: close }, t("Cancel")),
-        h("button.go", { type: "button", autofocus: true, onclick: () => { close(); launchGame(); } }, t("I've added the command — Play"))));
+        h("button.go", { type: "button", autofocus: true, onclick: () => {
+          run("acceptProtonWarning").then((saved) => {
+            if (saved !== true) return;
+            close();
+            launchGame();
+          }).catch((error) => say(String(error)));
+        } }, t("I've added the command — Play"))));
   }
 
-  // Show the reminder before every launch attempt. The player confirms after
-  // configuring Steam manually; no Steam files or launch settings are changed.
+  // The confirmation is stored for the current launcher version. A launcher
+  // update changes ProductVersion, so the reminder is shown once again.
   play = function () {
     if (ui.busy || S.running) return;
-    settleQueue(showProtonReminder);
+    run("protonWarningAccepted").then((accepted) => {
+      if (accepted === true) {
+        launchGame();
+        return;
+      }
+      settleQueue(showProtonReminder);
+    }).catch((error) => say(String(error)));
   };
 })();
