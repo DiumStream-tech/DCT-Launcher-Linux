@@ -385,15 +385,12 @@ public sealed partial class ModFolder(Env env, Game game)
         {
             using (var zip = ZipFile.OpenRead(zipFile))
             {
-                if (zip.Entries.Count > 20_000) throw new UserError(T("This ZIP contains too many files."));
                 var (prefix, _) = FindMod(zip);
                 long total = 0;
                 foreach (var e in zip.Entries.Where(e => e.Name != "" && e.FullName.StartsWith(prefix, StringComparison.Ordinal)
                     && !IsTool(e.FullName[prefix.Length..])))
                 {
-                    Installer.ValidateZipEntry(e);
-                    if (e.Length > MaxUnpacked || (total += e.Length) > MaxUnpacked)
-                        throw new UserError(T("This mod is unusually large and was not installed."));
+                    if ((total += e.Length) > MaxUnpacked) throw new UserError(T("This mod is unusually large and was not installed."));
                     var file = Installer.SafePath(staging, e.FullName[prefix.Length..]);
                     Directory.CreateDirectory(Path.GetDirectoryName(file)!);
                     e.ExtractToFile(file);

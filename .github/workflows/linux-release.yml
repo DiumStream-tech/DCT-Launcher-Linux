@@ -85,6 +85,7 @@ jobs:
             [View the changelog](https://github.com/DiumStream-tech/DCT-Launcher-Linux/blob/main/CHANGELOG.md)
           generate_release_notes: false
           make_latest: true
+          fail_on_unmatched_files: true
           files: |
             publish/ModRack-Launcher-linux-x64.tar.gz
             publish/ModRack-Launcher-linux-x64.tar.gz.sha256

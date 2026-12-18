@@ -15,7 +15,7 @@ sealed class LinuxUpdater
                 var executable = Environment.ProcessPath;
                 var install = Path.TrimEndingDirectorySeparator(Path.GetFullPath(AppContext.BaseDirectory));
                 if (string.IsNullOrWhiteSpace(executable) || !File.Exists(executable) ||
-                    !LauncherDiagnostics.IsPathInside(install, executable) || LauncherDiagnostics.HasSymlinkInPath(install, executable))
+                    !Path.GetFullPath(executable).StartsWith(install + Path.DirectorySeparatorChar, StringComparison.Ordinal))
                     return false;
                 return Path.GetFileName(executable).Equals("ModRack-Launcher", StringComparison.Ordinal);
             }
@@ -44,19 +44,17 @@ sealed class LinuxUpdater
         var backup = Path.Combine(parent, ".modrack-backup-" + token);
         var script = Path.Combine(parent, ".modrack-update-" + token + ".sh");
         Directory.CreateDirectory(stage);
-        LauncherDiagnostics.SetPrivateDirectory(stage);
 
         try
         {
             ValidateArchive(downloadedFile);
-            RunChecked("tar", ["-xzf", downloadedFile, "-C", stage, "--no-same-owner", "--no-same-permissions"], TimeSpan.FromMinutes(2));
+            RunChecked("tar", ["-xzf", downloadedFile, "-C", stage, "--no-same-owner", "--no-same-permissions"]);
             var stagedExe = Path.Combine(stage, executableName);
             if (!File.Exists(stagedExe)) throw new UserError("The Linux update archive does not contain ModRack-Launcher.");
             SetExecutable(stagedExe);
 
             var restartArgs = args.Where(a => a != "--updated").Prepend("--updated").ToArray();
             File.WriteAllText(script, BuildUpdateScript(Environment.ProcessId, installDir, stage, backup, executableName, restartArgs), new UTF8Encoding(false));
-            LauncherDiagnostics.SetPrivateFile(script);
             SetExecutable(script);
             var start = new ProcessStartInfo("nohup") { UseShellExecute = false, WorkingDirectory = parent };
             start.ArgumentList.Add("/bin/bash");
@@ -80,28 +78,10 @@ sealed class LinuxUpdater
 
     static void ValidateArchive(string archive)
     {
-        const long maxCompressed = 256L * 1024 * 1024;
-        const long maxExpanded = 1024L * 1024 * 1024;
-        const int maxEntries = 20_000;
-        var archiveInfo = new FileInfo(archive);
-        if (!archiveInfo.Exists || archiveInfo.Length == 0 || archiveInfo.Length > maxCompressed)
-            throw new UserError("The Linux update archive is empty or exceeds the allowed size.");
-
-        var verbose = RunChecked("tar", ["-tvzf", archive, "--quoting-style=escape"], TimeSpan.FromSeconds(30));
-        var verboseLines = verbose.Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        if (verboseLines.Length > maxEntries)
-            throw new UserError("The Linux update archive contains too many entries.");
-        long expanded = 0;
-        foreach (var line in verboseLines)
-        {
-            if (line.Length == 0 || (line[0] != '-' && line[0] != 'd'))
-                throw new UserError("The Linux update archive contains a special file or link. Nothing was changed.");
-            var fields = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (fields.Length < 3 || !long.TryParse(fields[2], out var size) || size < 0 ||
-                size > 256L * 1024 * 1024 || (expanded += size) > maxExpanded)
-                throw new UserError("The Linux update archive exceeds the allowed expanded size.");
-        }
-        var listing = RunChecked("tar", ["-tzf", archive, "--quoting-style=escape"], TimeSpan.FromSeconds(30));
+        var verbose = RunChecked("tar", ["-tvzf", archive]);
+        if (verbose.Split('\n', StringSplitOptions.RemoveEmptyEntries).Any(line => line.Length > 0 && (line[0] == 'l' || line[0] == 'h')))
+            throw new UserError("The Linux update archive contains a link entry. Nothing was changed.");
+        var listing = RunChecked("tar", ["-tzf", archive]);
         var entries = listing.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (entries.Length == 0) throw new UserError("The Linux update archive is empty.");
         foreach (var entry in entries)
@@ -117,7 +97,7 @@ sealed class LinuxUpdater
             throw new UserError("The Linux update archive does not contain the launcher interface.");
     }
 
-    static string RunChecked(string command, IEnumerable<string> arguments, TimeSpan? timeout = null)
+    static string RunChecked(string command, IEnumerable<string> arguments)
     {
         using var process = new Process { StartInfo = new ProcessStartInfo(command)
         { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true } };
@@ -125,13 +105,7 @@ sealed class LinuxUpdater
         if (!process.Start()) throw new UserError($"Could not start {command}.");
         var outputTask = process.StandardOutput.ReadToEndAsync();
         var errorTask = process.StandardError.ReadToEndAsync();
-        using var cts = new CancellationTokenSource(timeout ?? TimeSpan.FromSeconds(20));
-        try { process.WaitForExitAsync(cts.Token).GetAwaiter().GetResult(); }
-        catch (OperationCanceledException)
-        {
-            try { process.Kill(true); } catch { }
-            throw new UserError($"The {command} operation timed out.");
-        }
+        process.WaitForExit();
         var output = outputTask.GetAwaiter().GetResult();
         var error = errorTask.GetAwaiter().GetResult();
         if (process.ExitCode != 0) throw new UserError($"Linux update preparation failed: {error.Trim()}");
@@ -143,34 +117,16 @@ sealed class LinuxUpdater
         static string Q(string value) => "'" + value.Replace("'", "'\\''") + "'";
         var commandArgs = string.Join(" ", args.Select(Q));
         var log = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "state", "ModRack Launcher", "updater.log");
-        return $$"""
+        return $"""
         #!/usr/bin/env bash
-        umask 077
         set -Eeuo pipefail
-        PID={{pid}}
-        INSTALL={{Q(install)}}
-        STAGE={{Q(stage)}}
-        BACKUP={{Q(backup)}}
-        EXECUTABLE={{Q(executable)}}
-        LOG={{Q(log)}}
-        ROLLBACK_PENDING=0
+        PID={pid}
+        INSTALL={Q(install)}
+        STAGE={Q(stage)}
+        BACKUP={Q(backup)}
+        EXECUTABLE={Q(executable)}
+        LOG={Q(log)}
         mkdir -p "$(dirname "$LOG")"
-        chmod 700 "$(dirname "$LOG")" || true
-        recover_interrupted_update() {
-          STATUS=$?
-          if [[ "$ROLLBACK_PENDING" == "1" && -d "$BACKUP" ]]; then
-            if [[ -e "$INSTALL" ]]; then
-              mv -- "$INSTALL" "$INSTALL.failed-$(date +%s)" || true
-            fi
-            if mv -- "$BACKUP" "$INSTALL"; then
-              echo "Interrupted update detected; previous installation restored." >> "$LOG"
-            else
-              echo "CRITICAL: automatic recovery failed. Previous installation: $BACKUP" >> "$LOG"
-            fi
-          fi
-          exit "$STATUS"
-        }
-        trap recover_interrupted_update EXIT
         for _ in $(seq 1 300); do
           kill -0 "$PID" 2>/dev/null || break
           sleep 0.1
@@ -183,34 +139,20 @@ sealed class LinuxUpdater
           echo "Could not move the old installation" >> "$LOG"
           exit 1
         fi
-        ROLLBACK_PENDING=1
         if ! mv -- "$STAGE" "$INSTALL"; then
-          echo "Could not install the staged update; rollback will be attempted" >> "$LOG"
+          mv -- "$BACKUP" "$INSTALL" || true
+          echo "Could not install the staged update; rollback attempted" >> "$LOG"
           exit 1
         fi
         if ! chmod +x "$INSTALL/$EXECUTABLE"; then
-          echo "Could not make the updated launcher executable; rollback will be attempted" >> "$LOG"
+          rm -rf -- "$INSTALL"
+          mv -- "$BACKUP" "$INSTALL" || true
+          echo "Could not make the updated launcher executable; rollback attempted" >> "$LOG"
           exit 1
         fi
-        # Keep the backup until the restarted application has had a chance to start.
         cd "$INSTALL"
-        nohup "$INSTALL/$EXECUTABLE" {{commandArgs}} >> "$LOG" 2>&1 </dev/null &
-        NEW_PID=$!
-        sleep 5
-        if ! kill -0 "$NEW_PID" 2>/dev/null; then
-          FAILED="$INSTALL.failed-$(date +%s)"
-          mv -- "$INSTALL" "$FAILED"
-          if mv -- "$BACKUP" "$INSTALL"; then
-            ROLLBACK_PENDING=0
-            echo "Updated launcher failed to start; previous version restored." >> "$LOG"
-            nohup "$INSTALL/$EXECUTABLE" {{commandArgs}} >> "$LOG" 2>&1 </dev/null &
-          else
-            echo "CRITICAL: updated launcher failed and automatic rollback failed. Backup: $BACKUP" >> "$LOG"
-          fi
-          exit 1
-        fi
-        ROLLBACK_PENDING=0
-        echo "Updated launcher started successfully. Previous version retained at: $BACKUP" >> "$LOG"
+        nohup "$INSTALL/$EXECUTABLE" {commandArgs} >> "$LOG" 2>&1 </dev/null &
+        echo "Updated launcher installed. Previous version: $BACKUP" >> "$LOG"
         """;
     }
 

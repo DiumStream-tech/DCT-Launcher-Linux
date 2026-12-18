@@ -92,13 +92,8 @@ public sealed class Installer(Env env, Releases releases, Backups backups)
         var written = File.Exists(Manifest) ? File.ReadAllLines(Manifest).ToList() : [];
         try
         {
-            if (zip.Entries.Count > 20_000) throw new UserError(T("This ZIP contains too many files."));
-            long total = 0;
             foreach (var e in zip.Entries.Where(e => e.Name != ""))
             {
-                ValidateZipEntry(e);
-                if (e.Length > 256L * 1024 * 1024 || (total += e.Length) > 1024L * 1024 * 1024)
-                    throw new UserError(T("This ZIP is unusually large and was not installed."));
                 var target = SafePath(win64, e.FullName);
                 // Keep settings the player may have changed after an earlier installation.
                 if (File.Exists(target) && !target.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)) continue;
@@ -124,19 +119,12 @@ public sealed class Installer(Env env, Releases releases, Backups backups)
         try
         {
             using (var zip = ZipFile.OpenRead(zipFile))
-            {
-                if (zip.Entries.Count > 20_000) throw new UserError(T("This ZIP contains too many files."));
-                long total = 0;
                 foreach (var e in KitFiles(zip))
                 {
-                    ValidateZipEntry(e);
-                    if (e.Length > 256L * 1024 * 1024 || (total += e.Length) > 512L * 1024 * 1024)
-                        throw new UserError(T("This ZIP is unusually large and was not installed."));
                     var target = SafePath(staging, e.FullName[KitPrefix.Length..]);
                     Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                     e.ExtractToFile(target);
                 }
-            }
             if (!File.Exists(Path.Combine(staging, "Scripts", "main.lua"))) throw new UserError(T("The ModKit download has an unexpected layout."));
             Directory.CreateDirectory(g.LuaMods);
             Util.SwapDir(staging, g.ModKit);
@@ -146,42 +134,12 @@ public sealed class Installer(Env env, Releases releases, Backups backups)
         Directory.CreateDirectory(g.Mods);
     }
 
-    internal static void ValidateZipEntry(ZipArchiveEntry entry)
-    {
-        // Unix file type bits in external attributes: 0xA000 is a symbolic link.
-        var unixType = (entry.ExternalAttributes >> 16) & 0xF000;
-        if (unixType == 0xA000 || unixType == 0x6000 || unixType == 0x2000 || unixType == 0x1000)
-            throw new UserError(T("This ZIP contains a link or special file. Nothing was installed."));
-    }
-
     internal static string SafePath(string root, string relative)
     {
-        if (string.IsNullOrWhiteSpace(relative) || Path.IsPathRooted(relative) ||
-            relative.Contains('\\') || relative.Contains('\0') ||
-            relative.Split('/').Any(part => part is "." or ".."))
+        var full = Path.GetFullPath(Path.Combine(root, relative));
+        if (!full.StartsWith(Path.GetFullPath(root) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
             throw new UserError(T("This ZIP contains unsafe file paths. Nothing was installed."));
-        var fullRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
-        var full = Path.GetFullPath(Path.Combine(fullRoot, relative.Replace('/', Path.DirectorySeparatorChar)));
-        if (!full.StartsWith(fullRoot + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
-            HasSymlinkInPath(fullRoot, full))
-            throw new UserError(T("This ZIP contains unsafe file paths or symbolic links. Nothing was installed."));
         return full;
-    }
-
-    static bool HasSymlinkInPath(string root, string candidate)
-    {
-        try { if ((File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0) return true; }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return true; }
-        var relative = Path.GetRelativePath(root, candidate);
-        var current = root;
-        foreach (var part in relative.Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
-        {
-            current = Path.Combine(current, part);
-            if (!Directory.Exists(current) && !File.Exists(current)) continue;
-            try { if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0) return true; }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return true; }
-        }
-        return false;
     }
 
     public static void EnableInModsTxt(string file)

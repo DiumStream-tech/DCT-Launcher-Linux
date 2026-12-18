@@ -1,23 +1,5 @@
 # Changelog
 
-## 1.0.4
-
-### Security and reliability
-- Added SHA-256 verification for downloaded files.
-- Added cryptographic verification for launcher updates.
-- Strengthened protection against malicious ZIP/TAR archives, including path traversal and unsafe symbolic links.
-- Added automatic rollback and recovery after interrupted or failed installations.
-- Added protection against multiple launcher instances modifying files simultaneously.
-- Centralized exception handling and security event logging.
-- Secured permissions for temporary files and directories.
-
-### Performance optimizations
-- Reduced unnecessary RAM and CPU usage during background operations.
-- Optimized disk I/O and temporary-file cleanup.
-- Added intelligent caching and lazy loading to avoid unnecessary work.
-- Improved download handling and asynchronous operations.
-- Reduced startup overhead and improved memory/resource cleanup.
-
 ## 1.0.3
 
 ### Advanced mod update management

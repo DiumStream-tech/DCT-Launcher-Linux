@@ -140,70 +140,19 @@ public static class Util
     /// <summary>Replaces a text file in one step, so a crash never leaves half a file.</summary>
     public static void WriteText(string path, string text)
     {
-        var directory = Path.GetDirectoryName(path)!;
-        Directory.CreateDirectory(directory);
-        var tmp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            using (var stream = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            {
-                SetPrivateFile(tmp);
-                using var writer = new StreamWriter(stream, Utf8);
-                writer.Write(text);
-            }
-            SetPrivateFile(tmp);
-            File.Move(tmp, path, true);
-        }
-        finally { try { if (File.Exists(tmp)) File.Delete(tmp); } catch (IOException) { } }
-    }
-
-    public static void SetPrivateDirectory(string path)
-    {
-        if (!OperatingSystem.IsLinux()) return;
-        try { File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or PlatformNotSupportedException) { }
-    }
-
-    public static void SetPrivateFile(string path)
-    {
-        if (!OperatingSystem.IsLinux()) return;
-        try { File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or PlatformNotSupportedException) { }
-    }
-
-    public static bool Sha256Matches(string file, string expectedHex)
-    {
-        if (expectedHex.Length != 64 || !expectedHex.All(Uri.IsHexDigit)) return false;
-        var expected = Convert.FromHexString(expectedHex);
-        using var stream = File.OpenRead(file);
-        return CryptographicOperations.FixedTimeEquals(SHA256.HashData(stream), expected);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var tmp = path + ".tmp";
+        File.WriteAllText(tmp, text, Utf8);
+        File.Move(tmp, path, true);
     }
 
     public static void CopyDir(string src, string dst)
     {
-        var sourceRoot = Path.GetFullPath(src);
         Directory.CreateDirectory(dst);
-        var pending = new Stack<(string Source, string Destination)>();
-        pending.Push((sourceRoot, Path.GetFullPath(dst)));
-        while (pending.TryPop(out var current))
-        {
-            foreach (var entry in Directory.EnumerateFileSystemEntries(current.Source))
-            {
-                var attributes = File.GetAttributes(entry);
-                if ((attributes & FileAttributes.ReparsePoint) != 0)
-                    throw new UserError(T("A backup contains a symbolic link. It was not copied for safety."));
-                var target = Path.Combine(current.Destination, Path.GetFileName(entry));
-                if ((attributes & FileAttributes.Directory) != 0)
-                {
-                    Directory.CreateDirectory(target);
-                    pending.Push((entry, target));
-                }
-                else
-                {
-                    File.Copy(entry, target, true);
-                }
-            }
-        }
+        foreach (var d in Directory.EnumerateDirectories(src, "*", SearchOption.AllDirectories))
+            Directory.CreateDirectory(Path.Combine(dst, Path.GetRelativePath(src, d)));
+        foreach (var f in Directory.EnumerateFiles(src, "*", SearchOption.AllDirectories))
+            File.Copy(f, Path.Combine(dst, Path.GetRelativePath(src, f)), true);
     }
 
     public static string UniqueDir(string parent, string name)
