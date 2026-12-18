@@ -72,8 +72,8 @@ jobs:
           chmod +x ./build.sh
           ./build.sh --package
 
-          test -s publish/ModRack-Launcher-linux-x64.tar.gz
-          test -s publish/ModRack-Launcher-linux-x64.tar.gz.sha256
+          test -s dist/ModRack-Launcher-linux-x64.tar.gz
+          test -s dist/ModRack-Launcher-linux-x64.tar.gz.sha256
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
