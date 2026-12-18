@@ -1,12 +1,27 @@
+
 using System.Diagnostics;
 using System.Reflection;
 
 namespace DctLauncher;
 
-/// <summary>Linux desktop integration for Bazzite, Fedora and other desktop Linux distributions.</summary>
 sealed class LinuxPlatformService : IPlatformService
 {
-    public string ProductVersion => Assembly.GetEntryAssembly()?.GetName().Version?.ToString(3) ?? "1.0.3";
+    public string ProductVersion
+    {
+        get
+        {
+            var assembly = Assembly.GetEntryAssembly();
+
+            var informationalVersion = assembly?
+                .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
+                .InformationalVersion;
+
+            if (!string.IsNullOrWhiteSpace(informationalVersion))
+                return informationalVersion.Split('+', 2)[0];
+
+            return assembly?.GetName().Version?.ToString(3) ?? "1.0.0";
+        }
+    }
 
     readonly LinuxUpdater _updater = new();
     public bool CanSelfUpdate => _updater.CanSelfUpdate;
