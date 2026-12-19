@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.3
 
 - **Co-op at a glance:** authors can now say whether their mod works in co-op. **Get mods** and **My mods** show **Works in co-op**, **Co-op is still being tested** or **Doesn't support co-op**
 - **Even fewer "GitHub doesn't allow more requests right now" messages:** the file with the versions of all mods is now used for up to a day instead of three hours, because GitHub sometimes updates it late
