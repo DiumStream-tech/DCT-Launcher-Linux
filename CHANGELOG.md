@@ -96,9 +96,3 @@
 ### Build
 - Updated the Linux application project version to 1.0.2.
 - Updated the project documentation and release instructions for the new structure.
-
-## 1.0.1
-
-- **Linux support (Beta):** added a Linux version of ModRack Launcher. The Linux port is currently in Beta; some features and compatibility may vary depending on the Linux distribution, desktop environment and Proton setup.
-- **Changelog** opens a window with what changed in every version of a mod, with the date and an Experimental or Installed mark. Before, the versions were squeezed into the side panel
-- The launcher, the DCT ModKit and the mods now live in the GitHub organization **ModworksDCT**. The launcher looks there first, and the links in the app and the README point there
