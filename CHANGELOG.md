@@ -1,6 +1,42 @@
 
 # Changelog
 
+## 1.0.7-Dev
+
+### Automatic Proton Diagnostics
+
+- Added an automatic Proton diagnostic system.
+- Added Steam installation and game directory detection.
+- Added Proton prefix verification.
+- Added UE4SS and DCT ModKit installation checks.
+- Added Steam launch options verification.
+- Added diagnostic results with warnings and error reporting.
+- Added manual correction guidance and launch option copying.
+- Integrated Proton diagnostics into Settings and the initial Proton reminder.
+
+### Complete Localization System
+
+- Expanded the localization system across the Linux application.
+- Completed French and German translations.
+- Added consistent translation coverage for Linux-specific features.
+- Added missing translation key detection.
+- Added translation placeholder validation.
+- Added automatic translation consistency checks.
+- Added a translation validation script.
+- Integrated translation validation into GitHub Actions.
+
+### Improvements
+
+- Improved Linux-specific settings and diagnostic integration.
+- Improved localization consistency and maintainability.
+- Added automated translation validation to help prevent missing or inconsistent translations.
+
+## 1.0.6
+
+### Stable launcher auto-updates
+- Launcher self-updates now ignore GitHub Pre-releases.
+- Development tags such as `vX.Y.Z-Dev` are not considered for stable updates.
+
 ## 1.0.5
 
 ### Upstream 1.0.2 integration

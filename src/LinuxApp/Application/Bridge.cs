@@ -86,7 +86,7 @@ sealed class Bridge
 
             object? result = null;
             await _one.WaitAsync();
-            var changes = cmd is not ("state" or "texts" or "checkLauncher" or "log" or "settings" or "open" or "dropZip" or "copyReport" or "copySteamLaunchOption" or "protonWarningAccepted" or "acceptProtonWarning" or "hideReport" or "needs" or "profileCode");
+            var changes = cmd is not ("state" or "texts" or "checkLauncher" or "log" or "settings" or "open" or "dropZip" or "copyReport" or "copySteamLaunchOption" or "protonDiagnostics" or "protonWarningAccepted" or "acceptProtonWarning" or "hideReport" or "needs" or "profileCode");
             if (changes) Interlocked.Increment(ref _busy);
             try { result = await Task.Run(() => Run(cmd, A, m, files)); }
             finally { if (changes) Interlocked.Decrement(ref _busy); _one.Release(); }
@@ -130,6 +130,8 @@ sealed class Bridge
             case "copySteamLaunchOption":
                 _platform.SetClipboard(RequiredSteamLaunchOption);
                 return null;
+            case "protonDiagnostics":
+                return ProtonDiagnostics.Run(G);
             case "protonWarningAccepted":
             {
                 var acceptedVersion = Path.Combine(_env.DataDir, "proton-warning-accepted-version.txt");
