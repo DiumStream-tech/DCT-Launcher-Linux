@@ -114,6 +114,7 @@ label.search{flex-direction:row;font-weight:400;display:flex;align-items:center;
 .pick .t span{font-size:13px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pick .t span.bad{color:#ffb0b0}
 .tag{flex:none;padding:3px 8px;border-radius:3px;background:#2d2a44;color:#c9c2ff;font-size:12px;white-space:nowrap}
+.tags{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:4px} .tags:empty{display:none} .tags .tag{padding:1px 8px}
 .tag.warn{background:#3a2e14;color:#ffd48a} .tag.up{background:#173247;color:var(--blue)} .tag.bad{background:#45201f;color:#ffb0b0}
 .tag.ok{background:#173a28;color:#8fe6b5} .tag.grey{background:var(--unit2);color:var(--soft)}
 .lever{flex:none;display:flex;align-items:center;justify-content:center;width:64px;border:0;border-left:1px solid var(--line);background:none}

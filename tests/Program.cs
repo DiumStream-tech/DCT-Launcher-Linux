@@ -590,6 +590,8 @@ try
     var lo = game.Mods + @"\load_order.txt";
     File.WriteAllText(lo, "# mine\r\n" + File.ReadAllText(lo));
     Ok(mods.Get("QB") is { Multiplayer: "any", Requires.Count: 1 } && mods.Get("QB").Requires["QA"] == "1.0.0" && mods.Get("QA").Multiplayer == "host_only", "mod.json: requires and multiplayer are read");
+    Mk("QD", ",\"coop\":\"not_supported\""); Mk("QE", ",\"coop\":\"testing\""); Mk("QF", ",\"coop\":5");
+    Ok(mods.Get("QD").Coop == Coop.NotSupported && mods.Get("QE").Coop == Coop.Testing && mods.Get("QF") is { Coop: "", Blocked: false } && mods.Get("QA").Coop == "", "mod.json: the co-op state is read, anything else is ignored");
     Ok(ModFolder.RequiresOf(System.Text.Json.JsonDocument.Parse("{\"requires\":{\"QA\":\"\",\"QX\":\" \"}}").RootElement) is { Count: 2 } any && any["QA"] == "" && any["QX"] == "", "mod.json: an empty version in requires means any version");
     var ids = mods.List().Where(m => ModFolder.IsId(m.Id)).Select(m => m.Id).Distinct().ToList();
     var wantOrder = ids.Where(i => i is not ("QA" or "QB" or "QC")).Prepend("QA").Prepend("QB").Prepend("QC").ToList();
@@ -642,6 +644,12 @@ try
     var parsed = Releases.Parse(relJson, Source.Own).ToDictionary(r => r.Id);
     Ok(parsed["X"] is { Version: "1.1.0", Downloads: 12, Summary: "New stuff." } && parsed["X"].Builds.SequenceEqual(["27393617", "27400000"]) && parsed["X"].Published == new DateTime(2026, 12, 14, 10, 0, 0, DateTimeKind.Utc), "releases: downloads of all versions, date and game builds");
     Ok(parsed["X"].News![0].Lines.SequenceEqual(["- faster"]) && parsed["Y"] is { Downloads: 3, Summary: "" } && parsed["Y"].Builds.SequenceEqual(["1234"]), "releases: the build line is not part of the text");
+    string CoopOf(string line) => Releases.Parse(relJson.Replace("New stuff.", "New stuff.\\n" + line), Source.Own).Single(r => r.Id == "X").Coop;
+    Ok(new[] { "Co-op: working", "**Co-op:** works", "- coop: Supported." }.All(l => CoopOf(l) == Coop.Working) && new[] { "Co-op: testing", "Co-op: in testing" }.All(l => CoopOf(l) == Coop.Testing)
+        && new[] { "Co-op: not supported", "**Co-op: not_supported**", "Co-op: unsupported" }.All(l => CoopOf(l) == Coop.NotSupported), "co-op: the three states are read from a line of the release text");
+    Ok(new[] { "", "Co-op: every player needs this mod", "Tested in co-op.", "Co-op: update together", "Co-op works", "Co-op:" }.All(l => CoopOf(l) == ""), "co-op: other sentences about it say nothing");
+    var coopText = Releases.Parse(relJson.Replace("New stuff.", "Co-op: working\\nNew stuff.").Replace("- faster", "- faster\\n- Co-op: working"), Source.Own).Single(r => r.Id == "X");
+    Ok(coopText is { Summary: "New stuff.", Coop: Coop.Working } && coopText.News![0].Lines.SequenceEqual(["- faster"]), "co-op: the line is not part of the text");
     Ok(game.Build == "", "game build: empty without Steam's file");
     File.WriteAllText(lib + @"\steamapps\appmanifest_5458740.acf", "\"AppState\"\n{\n\t\"appid\"\t\t\"5458740\"\n\t\"buildid\"\t\t\"27393617\"\n}\n");
     Ok(game.Build == "27393617", "game build: read from Steam's appmanifest");

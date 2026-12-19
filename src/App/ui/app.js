@@ -145,6 +145,16 @@ function fit(r) {
   if (!r?.builds?.length || !S.gameBuild) return null;
   return r.builds.includes(S.gameBuild) ? { ok: true, text: t("Works with this build") } : { ok: false, text: t("Made for build {0}", r.builds.at(-1)) };
 }
+// What the author says about co-op. Short text for the list, full text and advice for the details.
+const coop = (status) => ({
+  working: { cls: ".ok", short: t("Co-op works"), text: t("Works in co-op") },
+  testing: { cls: ".warn", short: t("Co-op in testing"), text: t("Co-op is still being tested"), hint: t("It may cause problems when you play with others.") },
+  not_supported: { cls: ".bad", short: t("No co-op"), text: t("Doesn't support co-op"), hint: t("Only use it when you play alone.") },
+})[status];
+function coopBox(status) {
+  const c = coop(status);
+  return c ? h("div.box" + c.cls, {}, h("b", {}, c.text), c.hint && h("p", {}, c.hint)) : h("p.dim.small", {}, t("The author has not said whether it works in co-op."));
+}
 const partsWarning = (m) => [
   m.hasParts && t("{0} adds its own hardware parts. Without the mod, a save loads them as the normal parts they are based on.", nameOf(m)),
   m.hasBuildables && t("{0} adds its own buildables. Without the mod, a save loses the placed ones, together with their cables.", nameOf(m)),
@@ -623,13 +633,14 @@ function modDetails(m) {
     m.inSaves && isOn(m) && h("div.box.info", {}, h("b", {}, m.hasBuildables ? t("Turning it off removes placed objects") : t("Turning it off changes your saves")),
       h("p", {}, t("The launcher backs up your saves before it turns this mod off."))),
     f && h("div.box" + (f.ok ? ".ok" : ".warn"), {}, h("b", {}, f.text), !f.ok && h("p", {}, t("You play build {0}. It may still work, the author has not said.", S.gameBuild))),
+    coopBox(m.coop || (r && r.version === m.version ? r.coop : "")),
     up && h("div.box.up", {}, h("b", {}, t("Version {0} is ready", up.version)), h("p", {}, S.older[m.id] ? t("You can go back to {0} later.", m.version) : t("The old version is kept, so you can go back.")),
       h("div.row", {}, btn("go", t("Update to {0}", up.version), () => installMod(up), off))),
     up && newsOf(m, up),
     h("dl.facts", {},
       h("div", {}, h("dt", {}, t("Slot")), h("dd", {}, i >= 0 ? t("{0} of {1}", i + 1, order.length) : "–")),
       h("div", {}, h("dt", {}, t("Needs")), h("dd", {}, needs.length ? needs.join(", ") : t("Nothing else"))),
-      h("div", {}, h("dt", {}, t("Co-op")), h("dd", {}, m.multiplayer === "any" ? t("Every player") : t("Host only"))),
+      h("div", {}, h("dt", {}, t("Values in co-op")), h("dd", {}, m.multiplayer === "any" ? t("Every player") : t("Host only"))),
       h("div", {}, h("dt", {}, t("Changes saves")), h("dd", {}, m.inSaves ? t("Yes") : t("No")))),
     settingsOf(m),
     order.length > 1 && validId(m.id) && h("div.two", {}, btn("btn", t("Load earlier"), () => move(m, -1), { disabled: locked() || i <= 0, "data-k": "earlier" }),
@@ -656,13 +667,14 @@ function pageGet() {
     return btn(up ? "btn" : "go", up ? t("Update") : t("Install"), () => installMod(r), { "data-k": key + r.id, disabled: locked(), "aria-label": up ? t("Update {0}", nameOf(r)) : t("Install {0}", nameOf(r)) });
   };
   const unit = (r) => {
-    const sel = r.id === ui.sel, { have, up } = storeState(r), f = fit(r);
+    const sel = r.id === ui.sel, { have, up } = storeState(r), f = fit(r), co = coop(r.coop);
     return [h("li.unit" + (sel ? ".sel" : ""), {},
       h("button.pick", { type: "button", "aria-pressed": wide.matches ? String(sel) : null, "aria-expanded": wide.matches ? null : String(sel), "data-k": "p" + r.id, onclick: () => pick(r.id) },
         h("span.leds", {}, led(have ? (up ? "warn" : "on") : r.community ? "info" : "dark")),
         h("span.t", {}, h("b", {}, nameOf(r)), h("span", {}, `${r.author}, ${r.version}. ${descOf(r)}`)),
         h("span.count", {}, downloads(r.downloads)),
-        r.experimental ? h("span.tag.warn", {}, t("Experimental")) : f && h("span.tag" + (f.ok ? ".ok" : ".warn"), {}, f.text)),
+        h("span.tags", {}, r.experimental ? h("span.tag.warn", {}, t("Experimental")) : f && h("span.tag" + (f.ok ? ".ok" : ".warn"), {}, f.text),
+          co && h("span.tag" + co.cls, {}, co.short))),
       h("div.act", {}, button(r, "i"))),
     sel && !wide.matches && h("li", {}, h("section.detail", { "aria-label": t("Details about {0}", nameOf(r)) }, storeDetails(r)))];
   };
@@ -685,6 +697,7 @@ function storeDetails(r) {
     r.experimental && h("div.box.warn", {}, h("b", {}, t("Experimental")), h("p", {}, t("Experimental: it may not work in every situation yet."))),
     f ? h("div.box" + (f.ok ? ".ok" : ".warn"), {}, h("b", {}, f.text), !f.ok && h("p", {}, t("You play build {0}. It may still work, the author has not said.", S.gameBuild)))
       : S.gameBuild && h("p.dim.small", {}, t("The author has not said which game build it was tested with.")),
+    coopBox(r.coop),
     r.community && h("div.box.info", {}, h("b", {}, t("Community mod")), h("p", {}, t("Community mod: it can run its own code on your PC when the game starts. Only install mods from people you trust."))),
     r.news?.length > 0 && h("section", {}, h("h3", {}, t("Versions")),
       h("div.vers", {}, r.news.slice(0, 3).map((n) => h("div", {}, h("b", {}, n.version), h("span", {}, released(n))))),

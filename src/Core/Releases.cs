@@ -15,6 +15,31 @@ public sealed record Release(string Id, string Version, string Title, string Sum
     public DateTime Published { get; init; }
     /// <summary>Game builds the author tested the offered version with, from a line like "Game build: 27393617".</summary>
     public IReadOnlyList<string> Builds { get; init; } = [];
+    /// <summary>What the author says about co-op in the offered version, from a line like "Co-op: working". See <see cref="DctLauncher.Coop"/>.</summary>
+    public string Coop { get; init; } = "";
+}
+
+/// <summary>Does a mod work in co-op? Only its author can say: in a line of the release text ("Co-op: working") and as "coop" in mod.json.</summary>
+public static partial class Coop
+{
+    public const string Working = "working", Testing = "testing", NotSupported = "not_supported";
+
+    /// <summary>One of the three values, or "" for anything else.</summary>
+    public static string Read(string? text) => Regex.Replace((text ?? "").Trim().ToLowerInvariant(), @"[\s_-]+", " ") switch
+    {
+        "working" or "works" or "supported" => Working,
+        "testing" or "test" or "in testing" => Testing,
+        "not supported" or "unsupported" or "not working" => NotSupported,
+        _ => "",
+    };
+
+    // The whole line, so that a sentence such as "Co-op: every player needs this mod" says nothing. Markdown around it is allowed.
+    [GeneratedRegex(@"^[-*>_\s]*co-?op[*_]*\s*:[*_]*\s*(?<s>[a-z _-]+?)[*_.\s]*$", RegexOptions.IgnoreCase)] private static partial Regex Line();
+
+    public static string OfLine(string line) => Line().Match(line.Trim()) is { Success: true } m ? Read(m.Groups["s"].Value) : "";
+
+    /// <summary>The first such line of a release text, or "".</summary>
+    public static string OfText(string body) => body.ReplaceLineEndings("\n").Split('\n').Select(OfLine).FirstOrDefault(s => s != "") ?? "";
 }
 
 /// <summary>What a release text says about its changes. Lines that start with "- " are a list. Published: when the release came out, or default.</summary>
@@ -356,6 +381,7 @@ public sealed partial class Releases
                 {
                     Published = published,
                     Builds = Builds(r.Str("body") ?? ""),
+                    Coop = Coop.OfText(r.Str("body") ?? ""),
                 };
             }
         }
@@ -365,6 +391,9 @@ public sealed partial class Releases
 
     // "Game build: 27393617", also "Game builds: 1, 2" or "Tested with game build 27393617". Markdown around it is allowed.
     [GeneratedRegex(@"^[-*>_\s]*(tested with\s+)?game\s+builds?[*_]*\s*:?[*_]*\s*(?<b>\d{4,12}(\s*(,|/|and|&)\s*\d{4,12})*)[*_.\s]*$", RegexOptions.IgnoreCase)] private static partial Regex BuildLine();
+
+    /// <summary>Lines the launcher shows in their own place, so they are not part of the text.</summary>
+    static bool IsFact(string line) => BuildLine().IsMatch(line) || Coop.OfLine(line) != "";
 
     /// <summary>The game builds a release text names in a line of its own. Empty if it names none.</summary>
     public static List<string> Builds(string body) =>
@@ -382,7 +411,7 @@ public sealed partial class Releases
         {
             var line = raw.Trim();
             if (line == "") { open = false; continue; }
-            if (BuildLine().IsMatch(line)) continue;
+            if (IsFact(line)) continue;
             // "## Title", "**Title**" or a short line such as "Update;" of its own.
             var title = Regex.Match(line, @"^(#+\s+(?<t>.+?)|\*\*(?<t>[^*]+)\*\*.*|(?<t>[^-*>|].{0,40}))$").Groups["t"].Value.Trim(' ', '*', '#', ':', ';');
             if (ChangesTitle().IsMatch(title)) { inside = true; open = false; continue; }
@@ -412,7 +441,7 @@ public sealed partial class Releases
         var first = "";
         foreach (var line in body.Split('\n').Select(l => l.Trim()))
         {
-            if (BuildLine().IsMatch(line)) continue;
+            if (IsFact(line)) continue;
             // Also "**DE:** ..." and "- DE: ...".
             var m = Regex.Match(line, @"^[-*>_\s]*(?<code>[A-Z]{2})[*_]*:[*_]*\s+(?<text>\S.*)$");
             var code = m.Groups["code"].Value.ToLowerInvariant();

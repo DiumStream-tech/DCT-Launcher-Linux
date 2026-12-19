@@ -40,6 +40,16 @@ versions are not reviewed one by one. Mods can run their own code on your PC, so
 
 Want your mods in the launcher? See [how to add your repo](https://github.com/ModworksDCT/DCT-Mods/blob/main/CONTRIBUTING.md).
 
+## Co-op
+
+Authors can say whether their mod works in co-op. **Get mods** and **My mods** show it as **Works in co-op**,
+**Co-op is still being tested** or **Doesn't support co-op**. The launcher doesn't check this itself.
+
+| Where | Working | In testing | Not supported |
+|---|---|---|---|
+| A line of its own in the release text, for **Get mods** | `Co-op: working` | `Co-op: testing` | `Co-op: not supported` |
+| `mod.json`, for **My mods** | `"coop": "working"` | `"coop": "testing"` | `"coop": "not_supported"` |
+
 ## Language
 
 The launcher speaks English and German. It starts in the language of Windows, and you can change that under **Settings**.

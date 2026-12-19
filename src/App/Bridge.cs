@@ -276,7 +276,7 @@ sealed class Bridge
             mods,
             profiles,
             older = Mods.Older(mods).ToDictionary(o => o.Key, o => o.Value.Version),
-            store = store.Mods.Select(s => new { s.Id, s.Version, s.Title, s.Summary, s.Experimental, s.Author, s.Repo, s.Community, s.News, s.Downloads, s.Published, s.Builds }),
+            store = store.Mods.Select(s => new { s.Id, s.Version, s.Title, s.Summary, s.Experimental, s.Author, s.Repo, s.Community, s.News, s.Downloads, s.Published, s.Builds, s.Coop }),
             gameBuild = g.Build,
             options = Options.Load(_env),
             missing = store.Missing,
