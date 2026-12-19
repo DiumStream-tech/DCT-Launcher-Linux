@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Even fewer "GitHub doesn't allow more requests right now" messages:** the file with the versions of all mods is now used for up to a day instead of three hours, because GitHub sometimes updates it late
+
 ## 1.0.2
 
 - **Fewer "GitHub doesn't allow more requests right now" messages:** the launcher now loads the versions of all mods in one file instead of asking GitHub for every project. New versions can take about half an hour to show up. If the file is missing or too old, the launcher asks GitHub directly, as before

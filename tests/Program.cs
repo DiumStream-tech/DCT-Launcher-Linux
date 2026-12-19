@@ -178,7 +178,12 @@ try
     }
     var direct = ("LongerCables=2.0.0 Cool=2.0.0 Bobs=2.0.0", 3);
     Ok(await With("index3", null) == direct, "index: without one, the projects are asked directly");
-    Ok(await With("index4", Index(DateTime.UtcNow.AddHours(-4), ("ModworksDCT/DCT-Mods", Rel("LongerCables-v1.0.0", false)))) == direct, "index: one that is too old is not used");
+    Ok(await With("index4", Index(DateTime.UtcNow.AddHours(-25), ("ModworksDCT/DCT-Mods", Rel("LongerCables-v1.0.0", false)))) == direct, "index: one that is more than a day old is not used");
+    foreach (var hours in new[] { 4, 6, 23 })
+        Ok(await With("index-late" + hours, lists[IndexUrl].Replace(lists[IndexUrl][9..29], DateTime.UtcNow.AddHours(-hours).ToString("yyyy-MM-ddTHH:mm:ssZ"))) == ("LongerCables=1.0.0 Cool=1.0.0 Bobs=1.0.0", 0),
+            $"index: {hours} hours old, because the Action is late: used, without an API request");
+    Ok(await With("index-late-part", Index(DateTime.UtcNow.AddHours(-5), ("ModworksDCT/DCT-Mods", Rel("LongerCables-v1.0.0", false)), ("bob/mods", Rel("Bobs-v1.0.0", false, "bob/mods")))) == ("LongerCables=1.0.0 Cool=2.0.0 Bobs=1.0.0", 1),
+        "index: 5 hours old and one project missing: only that one is asked directly");
     Ok(await With("index5", "<html>") == direct && await With("index6", "[]") == direct && await With("index7", """{"time":"x","repos":{}}""") == direct, "index: a broken one is not used");
     Ok(await With("index8", Index(DateTime.UtcNow, ("ModworksDCT/DCT-Mods", Rel("LongerCables-v1.0.0", false)), ("amy/mods", "{\"tag_name\":\"Cool-v1.0.0\"}"))) == ("LongerCables=1.0.0 Cool=2.0.0 Bobs=2.0.0", 2), "index: only projects that are missing or broken in it are asked directly");
     // Cool 2.0.0 was asked for directly ten minutes ago, the index is 20 minutes old.

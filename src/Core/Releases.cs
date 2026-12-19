@@ -99,11 +99,14 @@ public sealed partial class Releases
     // The approved community repos. Adding one there needs no new launcher version.
     // After a move to the other own account the old address may be gone, so the new one is asked then.
     static readonly string[] SourceLists = [.. Source.OwnAccounts.Select(a => $"https://raw.githubusercontent.com/{a}/DCT-Mods/main/sources.json")];
-    // The release lists of all projects in one file, written every 15 minutes by a GitHub Action in DCT-Mods (tools/build_index.py).
+    // The release lists of all projects in one file, written about every 20 minutes by a GitHub Action in DCT-Mods (tools/build_index.py).
     // Files like this don't count towards GitHub's limit of 60 API requests per hour.
     static readonly string[] IndexUrls = [.. Source.OwnAccounts.Select(a => $"https://raw.githubusercontent.com/{a}/DCT-Mods/index/index.json")];
-    /// <summary>An older index means that the Action doesn't run any more. The projects are asked directly then.</summary>
-    static readonly TimeSpan MaxIndexAge = TimeSpan.FromHours(3);
+    /// <summary>
+    /// GitHub may start the Action hours late. New versions then show up later, which is better than using up the limit,
+    /// so only a much older index counts as given up. The projects are asked directly then.
+    /// </summary>
+    static readonly TimeSpan MaxIndexAge = TimeSpan.FromHours(24);
     const long MaxDownload = 64 * 1024 * 1024, MaxLauncher = 256 * 1024 * 1024;
     const string LauncherId = "DCT-Launcher";
     static readonly TimeSpan Pause = TimeSpan.FromMinutes(5);
