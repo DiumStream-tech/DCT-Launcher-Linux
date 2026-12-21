@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **New license:** all rights reserved instead of MIT, see `LICENSE`. Using the launcher stays free. Versions up to 1.0.3 stay under the MIT License.
+
 ## 1.0.3
 
 - **Co-op at a glance:** authors can now say whether their mod works in co-op. **Get mods** and **My mods** show **Works in co-op**, **Co-op is still being tested** or **Doesn't support co-op**

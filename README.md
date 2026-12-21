@@ -95,4 +95,5 @@ The fonts Sofia Sans and Sofia Sans Condensed are licensed under the [SIL Open F
 
 ## License
 
-[MIT](LICENSE). Components inside the app: [third-party notices](THIRD-PARTY-NOTICES.md).
+All rights reserved, see [LICENSE](LICENSE). Using the launcher is free, uploading it again needs permission. Versions up to
+1.0.3 were published under the MIT License, which still applies to them. Components inside the app: [third-party notices](THIRD-PARTY-NOTICES.md).
