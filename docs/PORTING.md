@@ -36,7 +36,7 @@ If a shared Core file needs an OS-specific change, keep the Windows source untou
 
 ## Linux-only translations
 
-Linux-only translations and locale overrides live in `src/CoreLinux/lang/`. `CoreLinux.csproj` embeds these JSON files as `lang/<code>.json` resources alongside the remaining upstream translations from `src/Core/lang/`. The Linux project excludes the upstream German `de.json` resource and embeds the Linux-specific German override instead, avoiding duplicate resource names while leaving the Windows source unchanged. The shared `Lang` loader discovers the embedded locales automatically. Keep Linux-only translations in `CoreLinux`; do not add a duplicate UI or change the shared `src/App/` and `src/Core/` sources just to register a locale.
+All Linux launcher translations, including English, live as JSON files in `src/CoreLinux/lang/`. `en.json` is the canonical English source and contains every launcher text key; `fr.json` and `de.json` override those values, while missing translations fall back to the English JSON. `CoreLinux.csproj` embeds these Linux locale files alongside any additional upstream locale resources from `src/Core/lang/`, excluding the upstream German file to avoid duplicate resource names. The Linux-only loader in `src/CoreLinux/Localization/Lang.cs` reads the embedded JSON resources and merges the selected locale over English. This keeps Linux localization changes separate from the Windows source tree.
 
 ## Mod update management
 
@@ -44,7 +44,7 @@ Linux-only translations and locale overrides live in `src/CoreLinux/lang/`. `Cor
 
 ## Proton launch reminder
 
-`src/LinuxApp/Web/linux-proton-warning.js` adds a permanent, localized information note below the Play button. It displays `WINEDLLOVERRIDES="dwmapi=n,b" %command%` and the Steam Launch Options path. The Play action remains unchanged and launches directly through Steam. No code reads, edits, or writes Steam's `localconfig.vdf`; the player is responsible for adding the option manually. The shared `src/App/ui/` files remain untouched.
+`src/LinuxApp/Web/linux-proton-warning.js` adds a localized first-launch reminder with `WINEDLLOVERRIDES="dwmapi=n,b" %command%` and the Steam Launch Options path. It also adds a Proton diagnostic panel to Settings, which runs automatically when opened, and a diagnostic entry point in the reminder. The Play action still launches through Steam. The diagnostic reads `localconfig.vdf` in read-only mode to verify the saved launch option; it never writes the file. The player is responsible for adding or changing the option manually. The shared `src/App/ui/` files remain untouched.
 
 ## Linux window icon
 

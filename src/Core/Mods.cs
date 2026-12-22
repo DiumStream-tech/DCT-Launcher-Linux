@@ -16,6 +16,8 @@ public sealed record Mod(string Id, string Folder, string Name, string Descripti
     public string MinModKit { get; init; } = "";
     /// <summary>"any" if its tweaks work for every player in co-op, otherwise "host_only" (the ModKit's default).</summary>
     public string Multiplayer { get; init; } = "host_only";
+    /// <summary>What the author says about co-op, from "coop" in its mod.json. See <see cref="DctLauncher.Coop"/>.</summary>
+    public string Coop { get; init; } = "";
     /// <summary>Saves keep what the mod adds only while it is on. Turning it off needs a warning and a backup.</summary>
     public bool InSaves => HasParts || HasBuildables;
 }
@@ -149,6 +151,7 @@ public sealed partial class ModFolder(Env env, Game game)
                 {
                     Requires = needs, MinModKit = m.Str("min_modkit") ?? "",
                     Multiplayer = m.Str("multiplayer") == "any" ? "any" : "host_only",
+                    Coop = Coop.Read(m.Str("coop")),
                 }, requires));
             }
             catch (Exception e) when (e is JsonException or IOException or InvalidOperationException)

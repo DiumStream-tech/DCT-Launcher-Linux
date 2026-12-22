@@ -20,14 +20,14 @@
     <Compile Include="../Core/Backups.cs" Link="Shared/Backups.cs" />
     <Compile Include="../Core/GameLog.cs" Link="Shared/GameLog.cs" />
     <Compile Include="../Core/Installer.cs" Link="Shared/Installer.cs" />
-    <Compile Include="../Core/Lang.cs" Link="Shared/Lang.cs" />
+    <Compile Include="Localization/Lang.cs" />
     <Compile Include="../Core/Mods.cs" Link="Shared/Mods.cs" />
     <Compile Include="../Core/Options.cs" Link="Shared/Options.cs" />
     <Compile Include="../Core/Profiles.cs" Link="Shared/Profiles.cs" />
     <Compile Include="../Core/Resets.cs" Link="Shared/Resets.cs" />
     <Compile Include="../Core/Settings.cs" Link="Shared/Settings.cs" />
     <EmbeddedResource Include="../Core/lang/*.json"
-                      Exclude="../Core/lang/de.json"
+                      Exclude="../Core/lang/de.json;../Core/lang/ja.json"
                       Link="lang/%(Filename)%(Extension)"
                       LogicalName="lang/%(Filename)%(Extension)"
                       WithCulture="false" />

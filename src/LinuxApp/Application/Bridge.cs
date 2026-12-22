@@ -86,7 +86,7 @@ sealed class Bridge
 
             object? result = null;
             await _one.WaitAsync();
-            var changes = cmd is not ("state" or "texts" or "checkLauncher" or "log" or "settings" or "open" or "dropZip" or "copyReport" or "copySteamLaunchOption" or "protonWarningAccepted" or "acceptProtonWarning" or "hideReport" or "needs" or "profileCode");
+            var changes = cmd is not ("state" or "texts" or "checkLauncher" or "log" or "settings" or "open" or "dropZip" or "copyReport" or "copySteamLaunchOption" or "protonDiagnostics" or "protonQuickCheck" or "acceptProtonDiagnostics" or "protonWarningAccepted" or "acceptProtonWarning" or "hideReport" or "needs" or "profileCode");
             if (changes) Interlocked.Increment(ref _busy);
             try { result = await Task.Run(() => Run(cmd, A, m, files)); }
             finally { if (changes) Interlocked.Decrement(ref _busy); _one.Release(); }
@@ -130,6 +130,26 @@ sealed class Bridge
             case "copySteamLaunchOption":
                 _platform.SetClipboard(RequiredSteamLaunchOption);
                 return null;
+            case "protonDiagnostics":
+                return ProtonDiagnostics.Run(G);
+            case "protonQuickCheck":
+            {
+                var accepted = Path.Combine(_env.DataDir, "proton-diagnostics-accepted");
+                if (!File.Exists(accepted)) return false;
+                var report = JsonSerializer.SerializeToElement(ProtonDiagnostics.Run(G));
+                var healthy = report.GetProperty("status").GetString() == "ok";
+                if (!healthy) File.Delete(accepted);
+                return healthy;
+            }
+            case "acceptProtonDiagnostics":
+            {
+                var report = JsonSerializer.SerializeToElement(ProtonDiagnostics.Run(G));
+                if (report.GetProperty("status").GetString() != "ok")
+                    throw new UserError(T("Proton diagnostics still report problems. Fix them and run the checks again before continuing."));
+                Directory.CreateDirectory(_env.DataDir);
+                File.WriteAllText(Path.Combine(_env.DataDir, "proton-diagnostics-accepted"), DateTimeOffset.UtcNow.ToString("O"));
+                return true;
+            }
             case "protonWarningAccepted":
             {
                 var acceptedVersion = Path.Combine(_env.DataDir, "proton-warning-accepted-version.txt");
@@ -287,7 +307,7 @@ sealed class Bridge
     static object Language() => new
     {
         shown = Shown, chosen = Chosen, texts = Texts, names = All.Select(l => new { id = l.Key, name = l.Value }),
-        windows = All.GetValueOrDefault(Lang.Windows, All["en"]),
+        system = All.GetValueOrDefault(Lang.SystemLanguage, All["en"]),
     };
 
     async Task<object> State(bool refresh)
@@ -339,7 +359,7 @@ sealed class Bridge
             mods,
             profiles,
             older = Mods.Older(mods).ToDictionary(o => o.Key, o => o.Value.Version),
-            store = store.Mods.Select(s => new { s.Id, s.Version, s.Title, s.Summary, s.Experimental, s.Author, s.Repo, s.Community, s.News, s.Downloads, s.Published, s.Builds }),
+            store = store.Mods.Select(s => new { s.Id, s.Version, s.Title, s.Summary, s.Experimental, s.Author, s.Repo, s.Community, s.News, s.Downloads, s.Published, s.Builds, s.Coop }),
             gameBuild = g.Build,
             options = Options.Load(_env),
             missing = store.Missing,

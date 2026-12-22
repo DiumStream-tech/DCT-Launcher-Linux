@@ -1,5 +1,4 @@
-
-name: Release Main
+name: Release
 
 on:
   push:
@@ -11,7 +10,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: release-main
+  group: release
   cancel-in-progress: false
 
 jobs:
@@ -119,6 +118,10 @@ jobs:
 
             Automatically generated stable Linux release.
 
+            ## Changelog
+
+            [Consulter le changelog complet](https://github.com/DiumStream-tech/DCT-Launcher-Linux/blob/main/CHANGELOG.md)
+
             ## Installation
 
             Download `ModRack-Launcher-linux-x64.tar.gz` and extract it.
@@ -126,7 +129,7 @@ jobs:
             ## Verification
 
             SHA-256 checksum is provided in the `.sha256` file.
-          generate_release_notes: true
+          generate_release_notes: false
           prerelease: false
           make_latest: true
           files: |

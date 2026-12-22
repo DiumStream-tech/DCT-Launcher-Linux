@@ -15,6 +15,26 @@ public sealed record Release(string Id, string Version, string Title, string Sum
     public DateTime Published { get; init; }
     /// <summary>Game builds the author tested the offered version with, from a line like "Game build: 27393617".</summary>
     public IReadOnlyList<string> Builds { get; init; } = [];
+    public string Coop { get; init; } = "";
+}
+
+public static partial class Coop
+{
+    public const string Working = "working", Testing = "testing", NotSupported = "not_supported";
+
+    public static string Read(string? text) => Regex.Replace((text ?? "").Trim().ToLowerInvariant(), @"[\s_-]+", " ") switch
+    {
+        "working" or "works" or "supported" => Working,
+        "testing" or "test" or "in testing" => Testing,
+        "not supported" or "unsupported" or "not working" => NotSupported,
+        _ => "",
+    };
+
+    [GeneratedRegex(@"^[-*>_\s]*co-?op[*_]*\s*:[*_]*\s*(?<s>[a-z _-]+?)[*_.\s]*$", RegexOptions.IgnoreCase)]
+    private static partial Regex CoopLine();
+
+    public static string OfLine(string line) => CoopLine().Match(line.Trim()) is { Success: true } m ? Read(m.Groups["s"].Value) : "";
+    public static string OfText(string body) => body.ReplaceLineEndings("\n").Split('\n').Select(OfLine).FirstOrDefault(x => x != "") ?? "";
 }
 
 /// <summary>What a release text says about its changes. Lines that start with "- " are a list. Published: when the release came out, or default.</summary>
@@ -103,7 +123,7 @@ public sealed partial class Releases
     // Files like this don't count towards GitHub's limit of 60 API requests per hour.
     static readonly string[] IndexUrls = [.. Source.OwnAccounts.Select(a => $"https://raw.githubusercontent.com/{a}/DCT-Mods/index/index.json")];
     /// <summary>An older index means that the Action doesn't run any more. The projects are asked directly then.</summary>
-    static readonly TimeSpan MaxIndexAge = TimeSpan.FromHours(3);
+    static readonly TimeSpan MaxIndexAge = TimeSpan.FromHours(24);
     const long MaxDownload = 64 * 1024 * 1024, MaxLauncher = 256 * 1024 * 1024;
     const string LauncherId = "DCT-Launcher";
     static readonly TimeSpan Pause = TimeSpan.FromMinutes(5);
@@ -142,8 +162,9 @@ public sealed partial class Releases
 
     /// <summary>Linux releases publish a checksummed tar.gz containing the complete application directory.</summary>
     public static Release? ParseLauncher(string json) =>
-        Parse(json, Source.Launcher, LauncherId, LinuxAssetName, stableOnly: true)
-            .OrderByDescending(r => r.Version, Comparer<string>.Create(Util.CompareVersions))
+        Parse(json, Source.Launcher, LauncherId, LinuxAssetName)
+            .OrderBy(r => r.Experimental)
+            .ThenByDescending(r => r.Version, Comparer<string>.Create(Util.CompareVersions))
             .FirstOrDefault();
 
     public const string LinuxAssetName = "ModRack-Launcher-linux-x64.tar.gz";
@@ -319,7 +340,7 @@ public sealed partial class Releases
     }
 
     /// <summary>Newest release per id; a pre-release only counts if there is no finished one. Tags are "Id-v1.2.3", or "v1.2.3" when the repo holds one thing (soleId).</summary>
-    public static List<Release> Parse(string json, Source source, string? soleId = null, string? asset = null, bool stableOnly = false)
+    public static List<Release> Parse(string json, Source source, string? soleId = null, string? asset = null)
     {
         var best = new Dictionary<string, Release>(StringComparer.OrdinalIgnoreCase);
         var news = new Dictionary<string, List<News>>(StringComparer.OrdinalIgnoreCase);
@@ -327,17 +348,16 @@ public sealed partial class Releases
         using var doc = JsonDocument.Parse(json);
         foreach (var r in doc.RootElement.EnumerateArray())
         {
-            var m = Regex.Match(r.Str("tag_name") ?? "", @"^(?:(?<id>[\w-]+)-)?v(?<v>\d+(\.\d+)*)$");
+            var m = Regex.Match(r.Str("tag_name") ?? "", @"^(?:(?<id>[\w-]+)-)?v(?<v>\d+(\.\d+)*)$", RegexOptions.IgnoreCase);
             var id = soleId ?? m.Groups["id"].Value;
             if (!m.Success || id == "" || (r.TryGetProperty("draft", out var d) && d.ValueKind == JsonValueKind.True)) continue;
+
+            // The launcher self-update channel only offers stable releases.
+            var isLauncher = string.Equals(id, LauncherId, StringComparison.OrdinalIgnoreCase);
+            var isPreRelease = r.TryGetProperty("prerelease", out var releasePre) && releasePre.ValueKind == JsonValueKind.True;
+            if (isLauncher && isPreRelease) continue;
+
             if (source.Mods != null && !source.Mods.Contains(id, StringComparer.OrdinalIgnoreCase)) continue;
-
-            // The Linux launcher self-update channel is stable-only:
-            // reject GitHub pre-releases even when their tag looks like a stable version.
-            // Tags with suffixes such as -Dev are already rejected by the strict tag regex above.
-            var pre = r.TryGetProperty("prerelease", out var releasePre) && releasePre.ValueKind == JsonValueKind.True;
-            if (stableOnly && pre) continue;
-
             var version = m.Groups["v"].Value;
             // Every version counts, also those whose asset is not offered any more.
             foreach (var a in r.GetProperty("assets").EnumerateArray())
@@ -351,6 +371,7 @@ public sealed partial class Releases
                 if (a.Str("name") != (asset ?? $"{id}-v{version}.zip") || !Regex.IsMatch(digest, @"^sha256:[0-9a-fA-F]{64}\z") ||
                     !source.Holds(url, "releases/download/")) continue;
                 if (!news.TryGetValue(id, out var all)) news[id] = all = [];
+                var pre = r.TryGetProperty("prerelease", out var p) && p.ValueKind == JsonValueKind.True;
                 var published = r.TryGetProperty("published_at", out var at) && at.ValueKind == JsonValueKind.String && at.TryGetDateTime(out var t) ? t.ToUniversalTime() : default;
                 all.Add(new News(version, Changes(r.Str("body") ?? ""), published, pre));
                 if (best.TryGetValue(id, out var old) &&
@@ -362,6 +383,7 @@ public sealed partial class Releases
                 {
                     Published = published,
                     Builds = Builds(r.Str("body") ?? ""),
+                    Coop = Coop.OfText(r.Str("body") ?? ""),
                 };
             }
         }
@@ -371,6 +393,8 @@ public sealed partial class Releases
 
     // "Game build: 27393617", also "Game builds: 1, 2" or "Tested with game build 27393617". Markdown around it is allowed.
     [GeneratedRegex(@"^[-*>_\s]*(tested with\s+)?game\s+builds?[*_]*\s*:?[*_]*\s*(?<b>\d{4,12}(\s*(,|/|and|&)\s*\d{4,12})*)[*_.\s]*$", RegexOptions.IgnoreCase)] private static partial Regex BuildLine();
+
+    static bool IsFact(string line) => BuildLine().IsMatch(line) || Coop.OfLine(line) != "";
 
     /// <summary>The game builds a release text names in a line of its own. Empty if it names none.</summary>
     public static List<string> Builds(string body) =>
@@ -388,7 +412,7 @@ public sealed partial class Releases
         {
             var line = raw.Trim();
             if (line == "") { open = false; continue; }
-            if (BuildLine().IsMatch(line)) continue;
+            if (IsFact(line)) continue;
             // "## Title", "**Title**" or a short line such as "Update;" of its own.
             var title = Regex.Match(line, @"^(#+\s+(?<t>.+?)|\*\*(?<t>[^*]+)\*\*.*|(?<t>[^-*>|].{0,40}))$").Groups["t"].Value.Trim(' ', '*', '#', ':', ';');
             if (ChangesTitle().IsMatch(title)) { inside = true; open = false; continue; }
@@ -418,7 +442,7 @@ public sealed partial class Releases
         var first = "";
         foreach (var line in body.Split('\n').Select(l => l.Trim()))
         {
-            if (BuildLine().IsMatch(line)) continue;
+            if (IsFact(line)) continue;
             // Also "**DE:** ..." and "- DE: ...".
             var m = Regex.Match(line, @"^[-*>_\s]*(?<code>[A-Z]{2})[*_]*:[*_]*\s+(?<text>\S.*)$");
             var code = m.Groups["code"].Value.ToLowerInvariant();
