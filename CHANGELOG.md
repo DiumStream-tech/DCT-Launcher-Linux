@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.0.4
 
+- **Japanese:** the launcher now also speaks Japanese. It starts in Japanese if Windows does, and you can switch under **Settings**. Thanks to **uta1508** for the translation
 - **New license:** all rights reserved instead of MIT, see `LICENSE`. Using the launcher stays free. Versions up to 1.0.3 stay under the MIT License.
 
 ## 1.0.3

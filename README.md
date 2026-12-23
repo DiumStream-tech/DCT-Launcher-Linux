@@ -52,7 +52,7 @@ Authors can say whether their mod works in co-op. **Get mods** and **My mods** s
 
 ## Language
 
-The launcher speaks English and German. It starts in the language of Windows, and you can change that under **Settings**.
+The launcher speaks English, German and Japanese. It starts in the language of Windows, and you can change that under **Settings**.
 Mods show their descriptions and settings in your language if their authors added it, otherwise in English.
 
 To add a language, copy [de.json](src/Core/lang/de.json) to a file named after the language code, such as `fr.json`,
