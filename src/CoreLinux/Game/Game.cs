@@ -2,7 +2,6 @@ using System.Text.RegularExpressions;
 
 namespace DctLauncher;
 
-/// <summary>The game folder and the places inside it that matter for mods.</summary>
 public sealed record Game(string Root)
 {
     public const string SteamAppId = "5458740";
@@ -16,7 +15,6 @@ public sealed record Game(string Root)
     public string Mods => Path.Combine(Root, "DCTMods");
     public string Log => Path.Combine(Ue4ss, "UE4SS.log");
 
-    /// <summary>The Steam build of the game, from appmanifest_5458740.acf next to "common". "" if Steam has no such file.</summary>
     public string Build
     {
         get
@@ -36,7 +34,6 @@ public sealed record Game(string Root)
     public static bool IsGame(string? root) => !string.IsNullOrWhiteSpace(root)
         && File.Exists(Path.Combine(root, "AITycoon", "Binaries", "Win64", "AITycoon-Win64-Shipping.exe"));
 
-    /// <summary>Looks through every Steam library for the game.</summary>
     public static string? Find() => SteamRoots().SelectMany(Libraries).Select(InLibrary).FirstOrDefault(IsGame);
 
     static IEnumerable<string> SteamRoots()
@@ -55,7 +52,6 @@ public sealed record Game(string Root)
             .Distinct(StringComparer.Ordinal);
     }
 
-    /// <summary>Finds the game's Proton save folder for this Steam library.</summary>
     public static string ProtonSaves(Game game)
     {
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(game.Root));

@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.0.8
+
+### Language Support and Selection
+
+- Added Japanese as a supported application language.
+- Changed the language selector in Settings from the previous control to a dropdown menu.
+- Kept automatic language selection based on the desktop system language when a matching translation is available.
+- Added language-specific translations for the Linux application interface, including English, French, German and Japanese.
+
+### Profile Management
+
+- Added a dedicated Profiles page alongside Mods and Settings.
+- Moved profile switching and profile creation out of the global sidebar.
+- Added profile cards with the active profile clearly identified.
+- Added profile rename, import-code and share-code actions to the Profiles page.
+- Added localized profile labels and actions for English, French, German and Japanese.
+- Displayed the built-in default profile name in the selected application language.
+- Kept existing profile data, mod configurations and save files intact.
+
+### Startup
+
+- Added a loading screen while the launcher prepares the application.
+- The loading screen remains visible for at least 10 seconds.
+- Checks for available launcher, mod and DCT ModKit updates during startup.
+- Continues launching when update services are temporarily unavailable.
+
+### Launcher Updates
+
+- Improved update package validation before installation.
+- Verifies the downloaded launcher package with SHA-256.
+- Keeps a backup of the previous installation and attempts to restore it if an update fails.
+
 ## 1.0.7
 
 ### Automatic Proton Diagnostics

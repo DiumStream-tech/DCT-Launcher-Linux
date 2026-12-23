@@ -1,39 +1,54 @@
-# Updating from the original Windows project
+# Maintenance and updates
 
-This repository is a Linux port, not a second implementation of the Windows application.
+## Project structure
 
-## Before synchronizing
+- `src/App/` and `src/Core/` are the upstream Windows source. Keep them synchronized with the original project and do not edit them for Linux compatibility.
+- `src/LinuxApp/` contains the Linux application, WebView integration, desktop services and launcher updater.
+- `src/CoreLinux/` contains Linux platform behavior and compiles the unchanged shared business logic directly from `src/Core/`.
+- `src/LinuxBuild.props` is the single source for the .NET target framework, version and shared compiler settings.
 
-1. Check the original project's latest commits and release notes.
-2. Review the changed files, especially changes to APIs, dependencies, game paths, process handling, UI bridge messages, and update behavior.
-3. Note which Linux-specific files may be affected.
+## Updating the Windows upstream
 
-## Synchronize
+1. Review the upstream changes and release notes.
+2. Synchronize only `src/App/` and `src/Core/`.
+3. Do not overwrite `src/LinuxApp/`, `src/CoreLinux/` or Linux locale overrides.
+4. Review API changes used by `CoreLinux.csproj` and `Bridge.cs`.
+5. Run the translation validator when locale files change.
+6. Build and test the Linux application.
 
-Only synchronize these original-project folders:
+## Linux build
 
-- `src/App/`
-- `src/Core/`
+Run:
 
-Do not overwrite `src/LinuxApp/` or `src/CoreLinux/` with files from the Windows project. Linux-only translation files and locale overrides in `src/CoreLinux/lang/` must also be kept; they are embedded by the Linux Core project and survive upstream synchronization. The original `src/Core/lang/de.json` remains untouched and is not embedded into the Linux assembly while its Linux-specific override is active. Keep `src/LinuxApp/Updates/` and the Linux-only extension assets in `src/LinuxApp/Web/`; they hold mod update preferences, history, and the Linux-only controls injected at runtime, including the inline Proton launch reminder. Preserve `src/App/app.ico` as the upstream icon source, and keep the Linux-derived PNG assets in `src/LinuxApp/Assets/`; Linux must use the PNG assets and `LinuxDesktopIntegration.cs`, not copy the Windows ICO directly. Preserve the locale files in `src/CoreLinux/lang/`, including the canonical English catalog `en.json`, and the Linux-only loader in `src/CoreLinux/Localization/`. Do not copy those controls into a second `src/App/ui/` tree. Run `python3 scripts/validate-translations.py` after changing any locale JSON.
+```bash
+./build.sh
+```
 
-## Validate Linux
+Create the release archive and SHA-256 file:
 
-Run the Linux CI/build and check:
+```bash
+./build.sh --package
+```
 
-- the application compiles for `linux-x64`;
-- the shared UI loads from `src/App/ui/`;
-- Steam and Proton game detection still works;
-- folder and ZIP dialogs, clipboard, and file opening work;
-- mod installation, selective updates, update-all, per-mod notification preferences, update history, profiles, backups, and reports still work;
-- Linux-only update controls and the Proton information note are injected after the shared UI script, while `src/App/ui/` remains unchanged;
-- the Proton command remains visible below Play, and Play launches directly without editing Steam configuration;
-- the Linux PNG icon in `src/LinuxApp/Assets/` is copied beside the executable and loaded by Photino;
-- `LinuxDesktopIntegration.cs` keeps the per-user `modrack-launcher.desktop` entry and hicolor icons aligned with the running executable;
-- the Linux launcher updater detects, downloads, verifies, installs, and restarts correctly.
+The build script recreates `publish/linux-x64/` from source. Build output folders must not be committed or included in source archives.
 
-Fix compatibility issues only in `src/LinuxApp/` or `src/CoreLinux/`. Do not modify `src/App/` or `src/Core/` to make the Linux port compile.
+## Version and release
 
-## Release
+Change the version only in `src/LinuxBuild.props`. The Linux application and CoreLinux assembly inherit the same version.
 
-After the Linux checks pass, update the version in `src/LinuxApp/LinuxApp.csproj` and its fallback in `src/LinuxApp/Platform/LinuxPlatformService.cs`, update `CHANGELOG.md`, then publish a Linux release using the matching `vX.Y.Z` tag and the repository's Linux release workflow.
+Update `CHANGELOG.md`, build and test the Linux package, then publish the matching stable `vX.Y.Z` tag using the single Linux release workflow on `main`.
+
+## Launcher self-update
+
+The launcher update flow:
+
+1. Reads the stable Linux release metadata from GitHub.
+2. Downloads the Linux archive.
+3. Verifies its SHA-256 digest before installation.
+4. Validates archive paths and required application files.
+5. Extracts into a temporary staging directory.
+6. Keeps the current installation as a backup before swapping.
+7. Starts the new launcher and checks that it remains running.
+8. Restores the previous installation automatically if the new launcher fails during startup.
+
+Keep the release asset name and checksum metadata aligned with `LinuxApp/Updater/LinuxUpdater.cs` and `CoreLinux/Releases/Releases.cs`.

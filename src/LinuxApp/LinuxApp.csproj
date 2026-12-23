@@ -1,15 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../LinuxBuild.props" />
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>DctLauncher</RootNamespace>
     <AssemblyName>ModRack-Launcher</AssemblyName>
-    <Version>1.0.7</Version>
     <Product>ModRack Launcher</Product>
     <Company>MajinBarx</Company>
-    <Nullable>enable</Nullable>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <DebugType>none</DebugType>
   </PropertyGroup>
@@ -19,8 +15,12 @@
     <Content Include="Assets/icons/**/*" Link="icons/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <PackageReference Include="Photino.NET" Version="4.0.16" />
     <Using Include="DctLauncher.Lang" Static="true" />
-    <Content Include="../App/ui/**/*" Link="ui/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="Web/linux-update-manager.*" Link="ui/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="Web/linux-proton-warning.*" Link="ui/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../App/ui/**/*" Link="ui/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Web/linux-update-manager.*" Link="ui/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Web/linux-proton-warning.*" Link="ui/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Web/linux-links.css" Link="ui/linux-links.css" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Web/linux-profiles.*" Link="ui/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Web/loading.html" Link="ui/loading.html" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Assets/modrack-launcher.png" Link="ui/modrack-launcher.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

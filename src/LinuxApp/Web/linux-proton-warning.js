@@ -1,4 +1,4 @@
-/* Linux-only Proton diagnostics gate and silent health recheck. */
+
 (() => {
   "use strict";
 
@@ -123,9 +123,6 @@
     if (Array.isArray(content)) content.splice(3, 0, protonDiagnosticPanel());
     return content;
   };
-
-  // Recheck silently on every launcher start, but only after the user has
-  // completed a successful first diagnostic. A failed check invalidates it.
   const startupHealthCheck = call("protonQuickCheck")
     .then((healthy) => { protonAccepted = healthy === true; })
     .catch(() => { protonAccepted = false; })

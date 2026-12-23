@@ -3,6 +3,8 @@ obj/
 dist/
 .vs/
 publish/*
+
 docs/*
-!docs/PORTING.md
-!docs/UPDATE-GUIDE.md
+!docs/images/
+docs/images/*
+!docs/images/majinbarx-linux-fork-permission.webp

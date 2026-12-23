@@ -4,21 +4,15 @@ using System.Text.Json;
 
 namespace DctLauncher;
 
-/// <summary>An error whose message is written for the player and shown as is.</summary>
 public sealed class UserError(string message) : Exception(message);
 
-/// <summary>All folders the launcher uses. Tests point them at a temporary folder.</summary>
 public sealed class Env
 {
-    public required string DataDir { get; init; }      // settings and cache
-    public required string DocumentsDir { get; init; } // backups, removed mods, packed mods
+    public required string DataDir { get; init; }
+    public required string DocumentsDir { get; init; }
     public required string SavesDir { get; set; }
     public Func<bool> IsGameRunning { get; init; } =
         () => ProcessProbe.Count("AITycoon-Win64-Shipping") > 0;
-    /// <summary>
-    /// How many dctmk_mcp processes run from inside a folder. An AI assistant starts it from the ModKit folder (ModKit 0.6.0),
-    /// and the launcher must not replace the folder while that process is using it.
-    /// </summary>
     public Func<string, int> McpRunningIn { get; init; } = folder => ProcessProbe.Count("dctmk_mcp", folder);
 
     public string BackupsDir => Path.Combine(DocumentsDir, "Backups");
@@ -56,10 +50,6 @@ public sealed class Env
         }
         return Path.Combine(home, "Documents");
     }
-    /// <summary>
-    /// The folder "ModRack Launcher" in parent. Up to 0.10 it was called "DCT Launcher": that folder is renamed once.
-    /// If that fails (a file is open), the old folder is used, so nothing gets lost.
-    /// </summary>
     public static string Renamed(string parent)
     {
         string now = Path.Combine(parent, Name), old = Path.Combine(parent, OldName);
@@ -74,7 +64,6 @@ public sealed class Env
         if (IsGameRunning()) throw new UserError(T("Close DataCenter Tycoon first. Nothing was changed."));
     }
 
-    /// <summary>Before the ModKit folder is replaced, moved or deleted while its MCP process is running.</summary>
     public void RequireModKitFree(Game g)
     {
         RequireGameClosed();
@@ -83,7 +72,6 @@ public sealed class Env
     }
 }
 
-/// <summary>Finds Windows game processes running through Proton/Wine by inspecting Linux /proc.</summary>
 static class ProcessProbe
 {
     public static int Count(string name, string? withinFolder = null)
@@ -125,7 +113,6 @@ public static class Util
 {
     public static readonly UTF8Encoding Utf8 = new(false);
 
-    // The ModKit accepts // comments and trailing commas, so the launcher does too.
     public static readonly JsonDocumentOptions Lax = new()
     { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
 
@@ -137,7 +124,6 @@ public static class Util
         return Convert.ToHexString(SHA256.HashData(s)).ToLowerInvariant();
     }
 
-    /// <summary>Replaces a text file in one step, so a crash never leaves half a file.</summary>
     public static void WriteText(string path, string text)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -162,7 +148,6 @@ public static class Util
         return path;
     }
 
-    /// <summary>Puts newDir in place of target. If that fails, the old folder is put back.</summary>
     public static void SwapDir(string newDir, string target)
     {
         var old = UniqueDir(Path.GetDirectoryName(target)!, "_old-" + Path.GetFileName(target));

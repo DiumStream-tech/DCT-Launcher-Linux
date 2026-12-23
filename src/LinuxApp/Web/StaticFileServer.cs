@@ -4,13 +4,10 @@ using System.Text;
 
 namespace DctLauncher;
 
-/// <summary>Serves the bundled UI over loopback. WebKitGTK handles this more reliably than file:// URLs.</summary>
 sealed class StaticFileServer : IDisposable
 {
     readonly string _root;
 
-    // Adapts the original WebView2 bridge used by App/ui/app.js to Photino's
-    // window.external API. The shared frontend itself remains untouched.
     const string LinuxBridgeShim = """
 <script>
 (() => {
@@ -103,11 +100,11 @@ sealed class StaticFileServer : IDisposable
                 var html = await File.ReadAllTextAsync(file, _stop.Token).ConfigureAwait(false);
                 var head = html.IndexOf("</head>", StringComparison.OrdinalIgnoreCase);
                 if (head < 0) throw new InvalidDataException("The shared launcher UI has no closing head tag.");
-                html = html.Insert(head, LinuxBridgeShim + "\n<link rel=\"stylesheet\" href=\"linux-update-manager.css\">\n<link rel=\"stylesheet\" href=\"linux-proton-warning.css\">");
+                html = html.Insert(head, LinuxBridgeShim + "\n<link rel=\"stylesheet\" href=\"linux-update-manager.css\">\n<link rel=\"stylesheet\" href=\"linux-proton-warning.css\">\n<link rel=\"stylesheet\" href=\"linux-links.css\">\n<link rel=\"stylesheet\" href=\"linux-profiles.css\">");
                 const string sharedScript = "<script src=\"app.js\"></script>";
                 var script = html.IndexOf(sharedScript, StringComparison.OrdinalIgnoreCase);
                 if (script < 0) throw new InvalidDataException("The shared launcher UI has no app.js script tag.");
-                html = html.Insert(script + sharedScript.Length, "\n<script src=\"linux-update-manager.js\"></script>\n<script src=\"linux-proton-warning.js\"></script>");
+                html = html.Insert(script + sharedScript.Length, "\n<script src=\"linux-update-manager.js\"></script>\n<script src=\"linux-proton-warning.js\"></script>\n<script src=\"linux-profiles.js\"></script>");
                 bytes = Encoding.UTF8.GetBytes(html);
             }
             else
@@ -128,7 +125,10 @@ sealed class StaticFileServer : IDisposable
                 _ => "application/octet-stream",
             };
             context.Response.ContentLength64 = bytes.Length;
-            context.Response.Headers[HttpResponseHeader.CacheControl] = "no-store";
+            context.Response.Headers[HttpResponseHeader.CacheControl] =
+                Path.GetFileName(file).Equals("index.html", StringComparison.OrdinalIgnoreCase)
+                    ? "no-store, no-cache, must-revalidate"
+                    : "public, max-age=86400, immutable";
             await context.Response.OutputStream.WriteAsync(bytes, _stop.Token).ConfigureAwait(false);
             context.Response.Close();
         }

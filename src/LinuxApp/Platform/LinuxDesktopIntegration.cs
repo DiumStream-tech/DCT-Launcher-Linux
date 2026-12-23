@@ -4,11 +4,6 @@ using System.Text;
 
 namespace DctLauncher;
 
-/// <summary>
-/// Registers a per-user desktop entry so Wayland compositors can match the
-/// window's application ID with its launcher icon. No administrator access
-/// or system-wide files are required.
-/// </summary>
 internal static partial class LinuxDesktopIntegration
 {
     private const string ApplicationId = "modrack-launcher";
@@ -18,8 +13,6 @@ internal static partial class LinuxDesktopIntegration
 
     public static void Initialize(string applicationDirectory)
     {
-        // GTK/GDK uses the GLib program name as the Wayland application ID.
-        // It must be set before the first PhotinoWindow initializes GTK.
         try
         {
             SetProgramName(ApplicationId);
@@ -35,8 +28,6 @@ internal static partial class LinuxDesktopIntegration
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
-            // Icon registration is best-effort. The launcher must still run
-            // when a locked-down or unusual desktop does not permit registration.
             Console.Error.WriteLine($"Desktop icon registration was skipped: {ex.Message}");
         }
     }
@@ -70,8 +61,6 @@ internal static partial class LinuxDesktopIntegration
             iconChanged |= CopyIfChanged(source, destination);
         }
 
-        // The Icon name resolves through the standard hicolor theme installed
-        // above. The desktop file's basename must equal ApplicationId.
         var applicationsDirectory = Path.Combine(dataHome, "applications");
         Directory.CreateDirectory(applicationsDirectory);
         var desktopPath = Path.Combine(applicationsDirectory, ApplicationId + ".desktop");
@@ -145,8 +134,6 @@ internal static partial class LinuxDesktopIntegration
 
     private static void RefreshDesktopDatabase()
     {
-        // KDE caches desktop entries. Refresh it when available; other desktops
-        // watch XDG application directories themselves.
         var desktop = Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP") ?? string.Empty;
         if (!desktop.Contains("KDE", StringComparison.OrdinalIgnoreCase)) return;
 
@@ -169,7 +156,6 @@ internal static partial class LinuxDesktopIntegration
             }
             catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
             {
-                // Try the next KDE generation or continue without a cache refresh.
             }
         }
     }

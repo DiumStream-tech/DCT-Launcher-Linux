@@ -2,7 +2,6 @@ using System.Text.Json;
 
 namespace DctLauncher;
 
-/// <summary>Linux-side persistence for mod update preferences and a local update history.</summary>
 sealed class ModUpdateManager(Env env)
 {
     const int MaxHistory = 300;
@@ -31,7 +30,6 @@ sealed class ModUpdateManager(Env env)
         Save(PreferencesFile, all);
     }
 
-    /// <summary>Ignores one exact release, not all future versions. Empty version clears the ignore rule.</summary>
     public void IgnoreVersion(string id, string version)
     {
         RequireId(id);
@@ -50,7 +48,6 @@ sealed class ModUpdateManager(Env env)
         var all = Read<List<HistoryItem>>(HistoryFile) ?? [];
         all.Insert(0, new HistoryItem(id, name, from, to, action, source, DateTime.UtcNow));
         if (all.Count > MaxHistory) all.RemoveRange(MaxHistory, all.Count - MaxHistory);
-        // A failed history write must never make an already completed mod installation look unsuccessful.
         try { Save(HistoryFile, all); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }

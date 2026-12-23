@@ -49,8 +49,33 @@ static class Program
         var bridge = new Bridge(env, Arg("--game"), Arg("--sources"), args, platform,
             message => window.SendWebMessage(JsonSerializer.Serialize(message, Json)));
 
-        window.RegisterWebMessageReceivedHandler((sender, message) => { _ = bridge.Handle(message, []); });
-        window.Load(server.BaseUrl + "index.html");
+        window.RegisterWebMessageReceivedHandler((sender, message) =>
+        {
+            if (message == "launcher:ready")
+            {
+                _ = FinishStartup(window, server, bridge);
+                return;
+            }
+            _ = bridge.Handle(message, []);
+        });
+        window.Load(server.BaseUrl + "loading.html");
         window.WaitForClose();
+    }
+
+    static async Task FinishStartup(PhotinoWindow window, StaticFileServer server, Bridge bridge)
+    {
+        var minimumDisplay = Task.Delay(TimeSpan.FromSeconds(10));
+        var updateCheck = bridge.CheckStartupUpdates();
+        try
+        {
+            await Task.WhenAll(minimumDisplay, updateCheck);
+        }
+        catch (Exception e)
+        {
+            Console.Error.WriteLine($"Startup update check failed: {e.Message}");
+            await minimumDisplay;
+        }
+
+        window.Load(server.BaseUrl + "index.html");
     }
 }

@@ -1,0 +1,17 @@
+ .linux-profiles-page{display:flex;flex-direction:column;gap:18px}
+.linux-profiles-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.linux-profiles-summary>div{display:flex;flex-direction:column;gap:4px;padding:14px 16px;border:1px solid var(--line);border-radius:8px;background:var(--unit2)}
+.linux-profiles-summary b{font-size:22px;color:var(--ink)}
+.linux-profiles-summary span{font-size:12px;color:var(--dim)}
+.linux-profiles-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}
+.linux-profile-card{min-width:0;padding:16px;border:1px solid var(--line);border-radius:9px;background:var(--unit2);display:flex;flex-direction:column;gap:16px}
+.linux-profile-card.active{border-color:var(--green)}
+.linux-profile-card-head{display:flex;align-items:center;gap:12px;min-width:0}
+.linux-profile-avatar{width:42px;height:42px;flex:0 0 42px;display:grid;place-items:center;border-radius:9px;background:var(--rack);border:1px solid var(--line3);color:var(--ink);font-weight:700;font-size:18px}
+.linux-profile-title{min-width:0;flex:1}
+.linux-profile-title h3{margin:0;color:var(--ink);font-size:16px;overflow-wrap:anywhere}
+.linux-profile-title p{margin:4px 0 0;color:var(--dim);font-size:12px}
+.linux-profile-actions{display:flex;gap:8px;flex-wrap:wrap}
+.linux-profile-actions>button{flex:1}
+.linux-profiles-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+@media(max-width:650px){.linux-profiles-summary{grid-template-columns:1fr}.linux-profiles-footer{align-items:flex-start;flex-direction:column}}

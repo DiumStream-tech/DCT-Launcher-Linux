@@ -1,6 +1,5 @@
 namespace DctLauncher;
 
-/// <summary>OS services used by the shared command bridge.</summary>
 public interface IPlatformService
 {
     string ProductVersion { get; }

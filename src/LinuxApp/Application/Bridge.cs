@@ -2,7 +2,6 @@ using System.Text.Json;
 
 namespace DctLauncher;
 
-/// <summary>Runs the commands of the page. Every command gets one answer: a result or an error text.</summary>
 sealed class Bridge
 {
     readonly Env _env;
@@ -15,14 +14,14 @@ sealed class Bridge
     readonly ModUpdateManager _updates;
     readonly SemaphoreSlim _one = new(1, 1);
     Game? _game;
-    string? _zip; // ZIP the player picked and was asked about
+    string? _zip;
     bool _zipTemporary;
     int _busy;
     readonly string[] _args;
-    bool _updated; // This start follows an update. Reported once.
+    bool _updated;
     const string RequiredSteamLaunchOption = "WINEDLLOVERRIDES=\"dwmapi=n,b\" %command%";
 
-    string HiddenFile => Path.Combine(_env.DataDir, "hidden-report.txt"); // the game whose report the player closed
+    string HiddenFile => Path.Combine(_env.DataDir, "hidden-report.txt");
     string SettingsFile => Path.Combine(_env.DataDir, "game-folder.txt");
     public bool Busy => _busy > 0;
 
@@ -32,7 +31,6 @@ sealed class Bridge
         _updated = args.Contains("--updated");
         _releases = new Releases(env, null, sourcesFile);
         _backups = new Backups(env);
-        // The exe that did the update needs a moment to close.
         _ = Task.Run(async () => { await Task.Delay(_updated ? 5000 : 0); await _one.WaitAsync(); try { _releases.RemoveOldLaunchers(); } finally { _one.Release(); } });
         _installer = new Installer(env, _releases, _backups);
         _resets = new Resets(env, _backups);
@@ -44,6 +42,17 @@ sealed class Bridge
             _game = new Game(Path.GetFullPath(path!));
             _env.SavesDir = Game.ProtonSaves(_game);
         }
+    }
+
+    public async Task CheckStartupUpdates()
+    {
+        var modsCheck = _releases.Mods(false);
+        var modKitCheck = _releases.ModKit(false);
+        var launcherCheck = _platform.CanSelfUpdate
+            ? _releases.Launcher(true)
+            : Task.FromResult<Release?>(null);
+
+        await Task.WhenAll(modsCheck, modKitCheck, launcherCheck);
     }
 
     public async Task Handle(string json, List<string> files)
@@ -65,7 +74,6 @@ sealed class Bridge
                 files = [selected];
                 cmd = "dropZip";
             }
-            // Photino cannot transfer WebView2 file objects. The Linux WebView shim sends a bounded base64 payload.
             if (cmd == "dropZip" && m.Str("fileError") is { } fileError) throw new UserError(T(fileError));
             if (cmd == "dropZip" && m.Str("fileData") is { } encoded)
             {
@@ -182,7 +190,6 @@ sealed class Bridge
             case "play":
             {
                 var options = Options.Load(_env);
-                // The game may be running already, then its saves are in use.
                 var daily = options.DailyBackup && !_env.IsGameRunning() && _backups.Daily() != null;
                 _platform.Open($"steam://rungameid/{Game.SteamAppId}");
                 if (options.CloseOnPlay) _ = Task.Run(async () => { await Task.Delay(2500); _platform.Exit(); });
@@ -236,7 +243,6 @@ sealed class Bridge
                 List<string>? order = m.TryGetProperty("order", out var ord) && ord.ValueKind == JsonValueKind.Array
                     ? [.. ord.EnumerateArray().Select(x => x.GetString() ?? "")] : null;
                 _env.RequireGameClosed();
-                // Saves lose the new parts and buildables of mods that go off, so they are copied first.
                 var off = Mods.GoesOffFromSaves(on);
                 var safe = off.Count > 0 && _backups.Create("Before turning off " + string.Join(", ", off.Select(x => x.Id))) != null;
                 Mods.Apply(on, order);
@@ -331,8 +337,8 @@ sealed class Bridge
         catch (UserError e) { offline = e.Message; }
         if (offline == "" && _platform.CanSelfUpdate)
             try { launcher = (await _releases.Launcher(refresh))?.Version ?? ""; }
-            catch (UserError) { } // Mods matter more than this hint.
-        if (offline == "") offline = _releases.Problem; // Older lists are shown then.
+            catch (UserError) { }
+        if (offline == "") offline = _releases.Problem;
 
         var updated = _updated;
         _updated = false;
@@ -340,7 +346,7 @@ sealed class Bridge
         var mods = Mods.List();
         object? profiles = null;
         try { if (Profiles.List(mods) is { } p) profiles = new { active = p.Active, all = p.All }; }
-        catch (UserError e) { profiles = new { problem = e.Message }; } // The mods still work.
+        catch (UserError e) { profiles = new { problem = e.Message }; }
         var running = _env.IsGameRunning();
         var run = running ? null : Report.Last(mods);
         return new
@@ -383,10 +389,6 @@ sealed class Bridge
         Util.WriteText(SettingsFile, selectedPath);
     }
 
-    /// <summary>
-    /// What a mod needs from "requires" that is not installed in a fitting version: mods from the list that come with it,
-    /// mods that are nowhere to be found, and installed mods that are off. Looks into the needed mods too.
-    /// </summary>
     async Task<object> Needs(ModZip info, List<Release> store)
     {
         var installed = Mods.List();
@@ -418,7 +420,6 @@ sealed class Bridge
         };
     }
 
-    /// <summary>Installs the needed mods the player agreed to ("deps", ids from the list) and turns on needed mods that are off ("turnOn").</summary>
     async Task<object> InstallNeeds(JsonElement m)
     {
         var store = (await _releases.Mods(false)).Mods;
@@ -426,7 +427,6 @@ sealed class Bridge
         var ask = new List<string>();
         static IEnumerable<string> Ids(JsonElement m, string name) => m.TryGetProperty(name, out var e) && e.ValueKind == JsonValueKind.Array
             ? e.EnumerateArray().Select(x => x.GetString() ?? "").Where(ModFolder.IsId) : [];
-        // The deepest needs come last in the list, and are installed first.
         foreach (var id in Ids(m, "deps").Reverse())
         {
             var r = store.FirstOrDefault(x => x.Id == id) ?? throw new UserError(T("This mod is no longer available on GitHub."));
@@ -458,7 +458,6 @@ sealed class Bridge
         return installed;
     }
 
-    /// <summary>Saves lose the new parts and buildables of a mod that is off or gone, so they are copied first. False if there was nothing to do.</summary>
     bool BackupForParts(string reason, string id)
     {
         _env.RequireGameClosed();

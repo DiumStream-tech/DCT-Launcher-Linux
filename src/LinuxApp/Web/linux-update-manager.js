@@ -1,4 +1,4 @@
-/* Linux-only update manager extension. The shared src/App/ui files stay untouched. */
+
 (() => {
   "use strict";
 
@@ -90,8 +90,6 @@
           { disabled: locked() || selected.length === 0 }),
         btn("alt", t("Update all"), () => updateAll(updates), { disabled: locked() })));
   }
-
-  // Add selective updating and history without changing the shared frontend source.
   const originalPageMods = pageMods;
   pageMods = function () {
     const content = originalPageMods();
@@ -106,8 +104,6 @@
     if (panel) withoutLegacyUpdateBar.splice(header ? withoutLegacyUpdateBar.indexOf(header) + 1 : 0, 0, panel);
     return withoutLegacyUpdateBar;
   };
-
-  // Respect per-mod notification preferences in the update count and detail pane.
   const originalSidebar = sidebar;
   sidebar = function () {
     const node = originalSidebar();
@@ -140,8 +136,6 @@
       btn("alt", t("Update history"), () => showHistory(mod.id))));
     return content;
   };
-
-  // Keep the existing per-mod updater, but let a batch continue when one download fails.
   const originalUpdateAll = updateAll;
   updateAll = function (list) {
     if (!Array.isArray(list) || list.length <= 1) return originalUpdateAll(list ?? []);
@@ -168,8 +162,6 @@
       again.length && t("Allow code patches again: {0}", again.join(", "))
     ].filter(Boolean).join(". "));
   };
-
-  // Notify only when a new release becomes available (initial startup is quiet).
   const originalLoad = load;
   load = async function (refresh = false) {
     await originalLoad(refresh);

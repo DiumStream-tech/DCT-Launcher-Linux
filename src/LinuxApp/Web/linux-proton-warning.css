@@ -1,4 +1,4 @@
-/* Linux-only Proton diagnostic and launch-option reminder. */
+
 pre.linux-proton-command{overflow-wrap:anywhere;white-space:pre-wrap;padding:12px;border:1px solid var(--line2);border-radius:6px;background:var(--rack);color:var(--ink);font:13px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace}
 .linux-proton-diagnostics{gap:16px}
 .linux-proton-diagnostics-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap}

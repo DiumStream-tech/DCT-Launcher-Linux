@@ -3,7 +3,6 @@ using System.Text;
 
 namespace DctLauncher;
 
-/// <summary>Downloads are handled by Releases; this class safely stages and installs Linux launcher updates.</summary>
 sealed class LinuxUpdater
 {
     public bool CanSelfUpdate
@@ -152,7 +151,20 @@ sealed class LinuxUpdater
         fi
         cd "$INSTALL"
         nohup "$INSTALL/$EXECUTABLE" {commandArgs} >> "$LOG" 2>&1 </dev/null &
-        echo "Updated launcher installed. Previous version: $BACKUP" >> "$LOG"
+        NEW_PID=$!
+        sleep 5
+        if ! kill -0 "$NEW_PID" 2>/dev/null; then
+          rm -rf -- "$INSTALL"
+          if ! mv -- "$BACKUP" "$INSTALL"; then
+            echo "Updated launcher failed and automatic rollback failed. Backup: $BACKUP" >> "$LOG"
+            exit 1
+          fi
+          echo "Updated launcher failed to start. Previous version restored." >> "$LOG"
+          cd "$INSTALL"
+          nohup "$INSTALL/$EXECUTABLE" {commandArgs} >> "$LOG" 2>&1 </dev/null &
+          exit 1
+        fi
+        echo "Updated launcher installed. Previous version retained at: $BACKUP" >> "$LOG"
         """;
     }
 

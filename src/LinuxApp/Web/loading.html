@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>ModRack Launcher</title>
+<style>
+@font-face{font-family:"Sofia Sans";font-weight:1 1000;src:url("sofia-sans.woff2")}
+@font-face{font-family:"Sofia Sans";font-weight:1 1000;src:url("sofia-sans-ext.woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1E00-1E9F,U+1EF2-1EFF,U+20A0-20AB,U+20AD-20C4,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:"Sofia Sans Condensed";font-weight:1 1000;src:url("sofia-sans-condensed.woff2")}
+@font-face{font-family:"Sofia Sans Condensed";font-weight:1 1000;src:url("sofia-sans-condensed-ext.woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1E00-1E9F,U+1EF2-1EFF,U+20A0-20AB,U+20AD-20C4,U+2C60-2C7F,U+A720-A7FF}
+:root{color-scheme:dark;--bg:#1b2228;--top:#141a1f;--side:#20282f;--rack:#10161a;--unit:#1f272e;--unit2:#2c3741;--line:#33404b;--line2:#3a4651;--line3:#4b5a66;--ink:#e6ecef;--soft:#c3d0d9;--dim:#9fb0bc;--green:#3ddc84;--amber:#ffb547;--cond:"Sofia Sans Condensed","Sofia Sans",system-ui,sans-serif}
+*{box-sizing:border-box}
+html,body{width:100%;height:100%;margin:0;overflow:hidden}
+body{display:grid;place-items:center;background:var(--bg);color:var(--ink);font:15px/1.5 "Sofia Sans",system-ui,sans-serif}
+main{display:flex;flex-direction:column;align-items:center;gap:18px;min-width:260px;padding:34px 42px;border:1px solid var(--line);border-radius:8px;background:var(--side);text-align:center;animation:appear .35s ease-out both}
+.mark{width:76px;height:76px;border-radius:10px;display:grid;place-items:center;background:var(--rack);border:1px solid var(--line2);box-shadow:0 12px 32px #0004}
+.mark img{width:54px;height:54px;object-fit:contain}
+h1{font-family:var(--cond);font-size:26px;font-weight:800;line-height:1.1;margin:0}
+p{font-size:13px;color:var(--dim);margin:0}
+.track{width:180px;height:5px;border-radius:6px;background:var(--unit2);overflow:hidden;margin-top:3px}
+.track span{display:block;width:42%;height:100%;border-radius:6px;background:var(--green);animation:progress 1.15s ease-in-out infinite}
+@keyframes progress{0%{transform:translateX(-110%)}100%{transform:translateX(350%)}}
+@keyframes appear{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){main{animation:none}.track span{animation:none;width:100%}}
+</style>
+</head>
+<body>
+<main aria-label="Loading ModRack Launcher">
+  <div class="mark"><img src="modrack-launcher.png" alt=""></div>
+  <h1>ModRack Launcher</h1>
+  <p>Checking for launcher and mod updates…</p>
+  <div class="track" role="progressbar" aria-label="Loading"><span></span></div>
+</main>
+<script>
+window.setTimeout(() => window.external.sendMessage("launcher:ready"), 450);
+</script>
+</body>
+</html>

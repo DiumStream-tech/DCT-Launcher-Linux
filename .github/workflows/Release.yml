@@ -23,6 +23,10 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Validate translations
+        run: |
+          python3 scripts/validate-translations.py
+
       - name: Install .NET 10
         uses: actions/setup-dotnet@v4
         with:
@@ -48,11 +52,8 @@ jobs:
             VERSION="1.0.0"
           else
             VERSION="${LAST_TAG#v}"
-
             IFS='.' read -r MAJOR MINOR PATCH <<< "$VERSION"
-
             PATCH=$((PATCH + 1))
-
             VERSION="$MAJOR.$MINOR.$PATCH"
           fi
 
@@ -94,10 +95,11 @@ jobs:
             -o publish/linux-x64
 
           test -f publish/linux-x64/ui/index.html
-
           chmod +x publish/linux-x64/ModRack-Launcher
 
       - name: Create release archive
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           mkdir -p dist
 
@@ -106,6 +108,102 @@ jobs:
 
           sha256sum dist/ModRack-Launcher-linux-x64.tar.gz \
             > dist/ModRack-Launcher-linux-x64.tar.gz.sha256
+
+          HASH=$(openssl dgst -sha256 -binary dist/ModRack-Launcher-linux-x64.tar.gz | base64 -w0)
+          NIX_HASH="sha256-$HASH"
+          RELEASE_URL="https://github.com/DiumStream-tech/DCT-Launcher-Linux/releases/download/v${VERSION}/ModRack-Launcher-linux-x64.tar.gz"
+
+          cat > dist/flake.nix <<'NIX'
+          {
+            description = "ModRack Launcher for NixOS";
+
+            inputs = {
+              nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+              flake-utils.url = "github:numtide/flake-utils";
+            };
+
+            outputs =
+              { self, nixpkgs, flake-utils, ... }:
+              flake-utils.lib.eachDefaultSystem (system:
+                let
+                  pkgs = import nixpkgs { inherit system; };
+
+                  modrackLauncher = pkgs.stdenv.mkDerivation {
+                    pname = "modrack-launcher";
+                    version = "@VERSION@";
+
+                    src = pkgs.fetchurl {
+                      url = "@RELEASE_URL@";
+                      hash = "@NIX_HASH@";
+                    };
+
+                    dontUnpack = true;
+                    dontWrapGApps = true;
+
+                    nativeBuildInputs = with pkgs; [
+                      autoPatchelfHook
+                      wrapGAppsHook3
+                      makeWrapper
+                      gnutar
+                      gzip
+                    ];
+
+                    buildInputs = with pkgs; [
+                      dotnet-runtime_10
+                      gtk3
+                      webkitgtk_4_1
+                      glib
+                      glib-networking
+                      gsettings-desktop-schemas
+                      libnotify
+                      stdenv.cc.cc.lib
+                    ];
+
+                    installPhase = ''
+                      runHook preInstall
+
+                      mkdir -p $out/lib/modrack-launcher
+                      mkdir -p $out/bin
+
+                      tar -xzf $src -C $out/lib/modrack-launcher
+
+                      makeWrapper \
+                        $out/lib/modrack-launcher/ModRack-Launcher \
+                        $out/bin/modrack-launcher \
+                        --set DOTNET_ROOT "${pkgs.dotnet-runtime_10}/share/dotnet" \
+                        --set DOTNET_ROOT_X64 "${pkgs.dotnet-runtime_10}/share/dotnet"
+
+                      runHook postInstall
+                    '';
+
+                    postFixup = ''
+                      wrapProgram $out/bin/modrack-launcher \
+                        "''${gappsWrapperArgs[@]}"
+                    '';
+
+                    meta = {
+                      description = "ModRack Launcher";
+                      platforms = [ "x86_64-linux" ];
+                      mainProgram = "modrack-launcher";
+                    };
+                  };
+                in
+                {
+                  packages.default = modrackLauncher;
+                }
+              );
+          }
+          NIX
+
+          sed -i \
+            -e "s|@VERSION@|${VERSION}|g" \
+            -e "s|@RELEASE_URL@|${RELEASE_URL}|g" \
+            -e "s|@NIX_HASH@|${NIX_HASH}|g" \
+            dist/flake.nix
+
+          test -s dist/flake.nix
+          grep -F "version = \"${VERSION}\";" dist/flake.nix
+          grep -F "hash = \"${NIX_HASH}\";" dist/flake.nix
 
       - name: Publish stable GitHub Release
         uses: softprops/action-gh-release@v2
@@ -126,6 +224,10 @@ jobs:
 
             Download `ModRack-Launcher-linux-x64.tar.gz` and extract it.
 
+            ## NixOS
+
+            Download `flake.nix` from the release assets to use the matching Nix flake for this version.
+
             ## Verification
 
             SHA-256 checksum is provided in the `.sha256` file.
@@ -135,3 +237,4 @@ jobs:
           files: |
             dist/ModRack-Launcher-linux-x64.tar.gz
             dist/ModRack-Launcher-linux-x64.tar.gz.sha256
+            dist/flake.nix
