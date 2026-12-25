@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.0
+
+- **Rewritten in Rust:** the Linux launcher now shares its code and its new window with the Windows launcher 1.1.0. The new window is inspired by the design of [uta1508](https://github.com/uta1508).
+- .NET, GTK and WebKitGTK are no longer needed.
+- Finds Steam from the distribution or as a Flatpak, and the saves in the Proton folder of the chosen game.
+- Shows the launch option for UE4SS until Steam has saved it.
+- Not in this version yet: French, launcher self-updates, the update history, notifications per mod and the Proton diagnostics.
+
 ## 1.0.8
 
 ### Language Support and Selection

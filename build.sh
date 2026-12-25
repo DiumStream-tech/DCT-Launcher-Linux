@@ -1,52 +1,21 @@
 #!/usr/bin/env bash
+# Builds the launcher. With --package it also makes the release archive and its checksum in dist/.
 set -Eeuo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")"
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT="$ROOT_DIR/src/LinuxApp/LinuxApp.csproj"
-OUTPUT="$ROOT_DIR/publish/linux-x64"
-
-command -v dotnet >/dev/null 2>&1 || { echo "Erreur : .NET SDK est introuvable." >&2; exit 1; }
-[[ -f "$PROJECT" ]] || { echo "Erreur : LinuxApp.csproj introuvable." >&2; exit 1; }
-
-echo '==> Nettoyage des anciens fichiers de compilation...'
-rm -rf "$ROOT_DIR/src/CoreLinux/bin" "$ROOT_DIR/src/CoreLinux/obj" \
-       "$ROOT_DIR/src/LinuxApp/bin" "$ROOT_DIR/src/LinuxApp/obj"
-
-echo '==> Restauration des dépendances Linux...'
-dotnet restore "$PROJECT" -r linux-x64
-
-echo '==> Compilation Release Linux...'
-dotnet build "$PROJECT" -c Release -r linux-x64 --no-restore
-
-echo '==> Publication Linux x64...'
-rm -rf "$OUTPUT"
-dotnet publish "$PROJECT" -c Release -r linux-x64 --self-contained false --no-restore -o "$OUTPUT"
-
-# The unchanged shared frontend from src/App/ui is linked by LinuxApp.csproj.
-[[ -f "$OUTPUT/ui/index.html" ]] || { echo 'Erreur : ui/index.html absent après publication.' >&2; exit 1; }
-[[ -f "$OUTPUT/ui/linux-update-manager.js" && -f "$OUTPUT/ui/linux-update-manager.css" ]] || {
-  echo 'Erreur : les fichiers du gestionnaire de mises à jour Linux sont absents.' >&2
-  exit 1
-}
-[[ -f "$OUTPUT/modrack-launcher.png" ]] || {
-  echo 'Erreur : l’icône PNG Linux est absente.' >&2
-  exit 1
-}
-for size in 48x48 128x128 256x256; do
-  [[ -f "$OUTPUT/icons/$size/apps/modrack-launcher.png" ]] || {
-    echo "Erreur : icône Linux $size absente." >&2
-    exit 1
-  }
-done
-chmod +x "$OUTPUT/ModRack-Launcher"
-echo "Build terminé : $OUTPUT"
-echo "Lancement : $OUTPUT/ModRack-Launcher"
+command -v cargo >/dev/null 2>&1 || { echo "Rust is missing. Install it from https://rustup.rs" >&2; exit 1; }
+cargo build --release --locked
+echo "Built: $PWD/target/release/ModRack-Launcher"
 
 if [[ "${1:-}" == "--package" ]]; then
-  PACKAGE_DIR="$ROOT_DIR/dist"
-  PACKAGE="$PACKAGE_DIR/ModRack-Launcher-linux-x64.tar.gz"
-  mkdir -p "$PACKAGE_DIR"
-  tar -czf "$PACKAGE" -C "$OUTPUT" .
-  sha256sum "$PACKAGE" > "$PACKAGE.sha256"
-  echo "Archive Linux créée : $PACKAGE"
+  OUTPUT="publish/linux-x64"
+  rm -rf "$OUTPUT"
+  mkdir -p "$OUTPUT/ui" dist
+  cp target/release/ModRack-Launcher LICENSE THIRD-PARTY-NOTICES.md "$OUTPUT/"
+  cp assets/icon.png "$OUTPUT/modrack-launcher.png"
+  # Launchers up to 1.0.8 refuse an update without this file.
+  echo "ModRack Launcher no longer needs this file. It lets version 1.0.8 and older update." > "$OUTPUT/ui/index.html"
+  tar -czf dist/ModRack-Launcher-linux-x64.tar.gz -C "$OUTPUT" .
+  (cd dist && sha256sum ModRack-Launcher-linux-x64.tar.gz > ModRack-Launcher-linux-x64.tar.gz.sha256)
+  echo "Packed: $PWD/dist/ModRack-Launcher-linux-x64.tar.gz"
 fi
