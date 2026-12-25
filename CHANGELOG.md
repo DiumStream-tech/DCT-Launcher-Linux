@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.0
 
 - **Rewritten in Rust,** with a new window: a slim bar with your pages and profiles at the left, the active profile with **Play** at the top, and details at the right. Your mods, profiles, settings and backups stay as they are
 - The Microsoft Edge WebView2 Runtime is no longer needed, and the file is much smaller
