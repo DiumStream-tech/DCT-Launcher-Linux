@@ -1,0 +1,55 @@
+[package]
+name = "modrack-launcher"
+version = "1.1.0"
+edition = "2024"
+description = "Mod launcher for DataCenter Tycoon"
+license-file = "LICENSE"
+publish = false
+
+[lib]
+name = "launcher"
+
+[[bin]]
+name = "ModRack-Launcher"
+path = "src/main.rs"
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "glow", "system_fonts"] }
+flate2 = "1"
+regex = "1"
+rfd = { version = "0.18", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.11"
+ureq = { version = "3", default-features = false, features = ["native-tls"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[target.'cfg(windows)'.dependencies.windows-sys]
+version = "0.61"
+features = [
+    "Win32_Foundation", "Win32_Globalization", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Com",
+    "Win32_System_Diagnostics_ToolHelp", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging",
+]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+eframe = { version = "0.38", default-features = false, features = ["wayland", "x11"] }
+# OpenSSL goes into the file, because every distribution has another version of it.
+native-tls = { version = "0.2", features = ["vendored"] }
+rfd = { version = "0.18", default-features = false, features = ["wayland", "xdg-portal"] }
+
+[dev-dependencies]
+egui_kittest = { version = "0.38", features = ["eframe", "wgpu", "snapshot"] }
+
+[build-dependencies]
+winresource = "0.1"
+
+[[test]]
+name = "core"
+harness = false
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

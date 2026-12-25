@@ -1,5 +1,36 @@
 # Changelog
 
+## 1.1.0
+
+### Rust Rewrite and Linux Integration
+
+- **Rewritten in Rust:** the Linux launcher now shares its core application structure and new window with Windows Launcher 1.1.0. The new window is inspired by the design of [uta1508](https://github.com/uta1508).
+- Removed the .NET, GTK and WebKitGTK runtime requirements.
+- Detects Steam installations from native Linux distributions and Flatpak.
+- Detects and uses the save directory inside the Proton prefix of the selected game.
+- Displays the required UE4SS Steam launch option until it has been configured.
+
+### Proton Diagnostics
+
+- Added the Proton Diagnostics panel to Settings.
+- Checks the Steam installation, DataCenter Tycoon game directory and Proton prefix.
+- Checks the UE4SS and DCT ModKit installations.
+- Checks whether the required Steam launch option is configured.
+- Displays diagnostic results, warnings, errors and guidance for correcting detected problems.
+- Provides an action to copy the required Steam launch option.
+- Runs a silent Proton health check at launcher startup and reopens the diagnostic gate when the setup is no longer healthy.
+- Keeps automatic diagnostics read-only: Steam configuration, the Proton prefix and game files are not modified.
+
+### Localization
+
+- Added and integrated French, German and Japanese translations alongside the English source language.
+- Expanded the translation catalogs to cover the launcher interface and Linux-specific text, including Proton Diagnostics messages and results.
+- Routed Proton Diagnostics labels, statuses, warnings and error messages through the shared translation system.
+- Checked the translation catalogs for missing keys and placeholder consistency.
+- Kept automatic language selection based on the desktop system language when a supported translation is available.
+- Kept the language selector in Settings as a dropdown with manual language selection.
+
+
 ## 1.0.8
 
 ### Language Support and Selection

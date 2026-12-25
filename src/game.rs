@@ -1,0 +1,85 @@
+use crate::common::{full, read_text};
+use crate::win;
+use regex::Regex;
+use std::path::{Path, PathBuf};
+
+/// The game folder and the places inside it that matter for mods.
+#[derive(Clone, Debug)]
+pub struct Game {
+    pub root: PathBuf,
+}
+
+pub const STEAM_APP_ID: &str = "5458740";
+const EXE: &str = "AITycoon-Win64-Shipping.exe";
+
+fn value(file: &Path, name: &str) -> Option<String> {
+    let text = read_text(file).ok()?;
+    Some(Regex::new(&format!(r#""{name}"\s+"([^"]+)""#)).unwrap().captures(&text)?[1].to_string())
+}
+
+impl Game {
+    pub fn new(root: impl Into<PathBuf>) -> Game {
+        Game { root: root.into() }
+    }
+    pub fn win64(&self) -> PathBuf {
+        self.root.join("AITycoon").join("Binaries").join("Win64")
+    }
+    pub fn ue4ss(&self) -> PathBuf {
+        self.win64().join("ue4ss")
+    }
+    pub fn lua_mods(&self) -> PathBuf {
+        self.ue4ss().join("Mods")
+    }
+    pub fn modkit(&self) -> PathBuf {
+        self.lua_mods().join("DCTModKit")
+    }
+    pub fn mods_txt(&self) -> PathBuf {
+        self.lua_mods().join("mods.txt")
+    }
+    pub fn mods(&self) -> PathBuf {
+        self.root.join("DCTMods")
+    }
+    pub fn log(&self) -> PathBuf {
+        self.ue4ss().join("UE4SS.log")
+    }
+
+    /// The Steam build of the game, from appmanifest_5458740.acf next to "common". "" if Steam has no such file.
+    pub fn build(&self) -> String {
+        let apps = full(&self.root).parent().and_then(Path::parent).map(Path::to_path_buf).unwrap_or_default();
+        value(&manifest(&apps), "buildid").filter(|b| b.bytes().all(|c| c.is_ascii_digit())).unwrap_or_default()
+    }
+
+    pub fn is_game(root: &Path) -> bool {
+        !root.as_os_str().is_empty() && Game::new(root).win64().join(EXE).is_file()
+    }
+
+    /// Looks through every Steam library for the game.
+    pub fn find() -> Option<PathBuf> {
+        #[cfg(windows)]
+        let steam = [
+            win::registry_text(true, r"Software\Valve\Steam", "SteamPath"),
+            win::registry_text(false, r"SOFTWARE\WOW6432Node\Valve\Steam", "InstallPath"),
+        ];
+        #[cfg(windows)]
+        let steam = steam.into_iter().flatten().map(|s| full(Path::new(&s)));
+        #[cfg(target_os = "linux")]
+        let steam = win::steam_folders().into_iter();
+        steam.flat_map(|s| libraries(&s)).map(|l| in_library(&l)).find(|p| Game::is_game(p))
+    }
+}
+
+fn manifest(apps: &Path) -> PathBuf {
+    apps.join(format!("appmanifest_{STEAM_APP_ID}.acf"))
+}
+
+pub fn libraries(steam: &Path) -> Vec<PathBuf> {
+    let vdf = read_text(&steam.join("steamapps").join("libraryfolders.vdf")).unwrap_or_default();
+    let more = Regex::new(r#""path"\s+"([^"]+)""#).unwrap();
+    std::iter::once(steam.to_path_buf()).chain(more.captures_iter(&vdf).map(|m| m[1].replace(r"\\", r"\").into())).collect()
+}
+
+pub fn in_library(library: &Path) -> PathBuf {
+    let apps = library.join("steamapps");
+    let dir = value(&manifest(&apps), "installdir").unwrap_or("DataCenter Tycoon".into());
+    apps.join("common").join(dir)
+}
