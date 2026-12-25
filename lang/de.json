@@ -61,6 +61,7 @@
   "GitHub doesn't allow more requests right now. Try again after {0}.": "GitHub erlaubt gerade keine weiteren Abfragen. Versuche es ab {0} Uhr wieder.",
   "The new version is no longer available on GitHub.": "Die neue Version ist auf GitHub nicht mehr verfügbar.",
   "This mod is no longer available on GitHub.": "Dieser Mod ist auf GitHub nicht mehr verfügbar.",
+  "{0} is not a ZIP file.": "{0} ist keine ZIP-Datei.",
   "Drop one mod ZIP at a time.": "Ziehe immer nur eine Mod-ZIP ins Fenster.",
   "Made by you": "Von dir erstellt",
   "There are no saves to back up yet.": "Es gibt noch keine Spielstände zum Sichern.",

@@ -30,6 +30,17 @@ impl Net for NoApi {
     }
 }
 
+#[derive(Debug)]
+struct Dropped(PathBuf);
+impl eframe::egui::DroppedFile for Dropped {
+    fn path(&self) -> &Path {
+        &self.0
+    }
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        fs::read(&self.0).map_err(|e| e.to_string())
+    }
+}
+
 struct Window(Harness<'static, App>, usize);
 impl Window {
     fn wait(&mut self) {
@@ -44,6 +55,13 @@ impl Window {
     }
     fn click(&mut self, name: &str) {
         self.0.get_all_by_label(name).find(|n| n.accesskit_node().role() != Role::Label).unwrap_or_else(|| panic!("nothing to click: {name}")).click();
+        self.wait();
+    }
+    fn drop_files(&mut self, files: &[&Path]) {
+        for f in files {
+            self.0.input_mut().dropped_files.push(Arc::new(Dropped(f.to_path_buf())));
+        }
+        self.0.step();
         self.wait();
     }
     fn sees(&self, text: &str) -> bool {
@@ -145,6 +163,25 @@ fn a_player_can_do_everything() -> Res<()> {
     assert!(w.sees("Share Co-op"));
     w.0.key_press(Key::Escape);
     w.wait();
+
+    // Dropping a mod ZIP asks before it installs. Anything else says what is wrong.
+    let (zip, text) = (root.join("Desk Lamp.ZIP"), root.join("notes.txt"));
+    let mut z = zip::ZipWriter::new(fs::File::create(&zip)?);
+    for (name, body) in [("DeskLamp/mod.json", r#"{"id":"DeskLamp","name":"Desk Lamp","version":"1.0.0","author":"Kim"}"#), ("DeskLamp/main.lua", "")] {
+        z.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+        io::Write::write_all(&mut z, body.as_bytes())?;
+    }
+    z.finish().unwrap();
+    for files in [vec![zip.as_path()], vec![&zip, &zip]] {
+        w.drop_files(&files);
+        assert!(w.sees("Install Desk Lamp?"));
+        w.0.key_press(Key::Escape);
+        w.wait();
+    }
+    w.drop_files(&[&text]);
+    assert!(w.sees("notes.txt is not a ZIP file."));
+    w.drop_files(&[&zip, &text]);
+    assert!(w.sees("Drop one mod ZIP at a time."));
 
     w.click("Saves");
     assert!(w.sees("Today"));

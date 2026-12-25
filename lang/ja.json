@@ -61,6 +61,7 @@
   "GitHub doesn't allow more requests right now. Try again after {0}.": "GitHub のリクエスト上限に達しました。{0} 以降にもう一度お試しください。",
   "The new version is no longer available on GitHub.": "新しいバージョンは GitHub から入手できなくなりました。",
   "This mod is no longer available on GitHub.": "この Mod は GitHub から入手できなくなりました。",
+  "{0} is not a ZIP file.": "{0} は ZIP ファイルではありません。",
   "Drop one mod ZIP at a time.": "Mod の ZIP ファイルは一つずつドロップしてください。",
   "Made by you": "自作 Mod",
   "There are no saves to back up yet.": "バックアップできるセーブデータはまだありません。",

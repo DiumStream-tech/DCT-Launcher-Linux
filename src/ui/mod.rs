@@ -915,7 +915,7 @@ impl App {
 
     fn dropped(&mut self, ui: &Ui) {
         let ready = self.shown().ready() && !self.busy && self.dialog.is_none();
-        let (over, files) = ui.input(|i| (!i.raw.hovered_files.is_empty(), i.raw.dropped_files.iter().map(|f| PathBuf::from(f.path())).collect::<Vec<_>>()));
+        let (over, mut files) = ui.input(|i| (!i.raw.hovered_files.is_empty(), i.raw.dropped_files.iter().map(|f| PathBuf::from(f.path())).collect::<Vec<_>>()));
         if over && ready {
             let rect = ui.content_rect();
             let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, Id::unique("drop")));
@@ -923,10 +923,13 @@ impl App {
             painter.rect_stroke(rect.shrink(24.0), 16.0, Stroke::new(3.0, LIME), StrokeKind::Middle);
             painter.text(rect.center(), Align2::CENTER_CENTER, t("Drop the mod ZIP to install it"), title(34.0), INK);
         }
+        files.dedup(); // the same file can arrive twice in one frame
         match files.as_slice() {
             [] => {}
+            _ if self.busy => self.say(t("Please wait until this is finished.")),
             _ if !ready => {}
             [one] if has_ending(&file_name(one), ".zip") => self.zip(one.clone()),
+            [one] => self.say_bad(tf("{0} is not a ZIP file.", &[&file_name(one)])),
             _ => self.say_bad(t("Drop one mod ZIP at a time.")),
         }
     }
