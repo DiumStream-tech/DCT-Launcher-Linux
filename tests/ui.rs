@@ -1,0 +1,174 @@
+//! Walks through the window like a player, in a made-up game folder. Mod support and one mod are really downloaded.
+//! With UI_PICTURES=<folder> it also saves a picture of every place it visits.
+use eframe::egui::{Key, accesskit::Role};
+use egui_kittest::Harness;
+use egui_kittest::kittest::{NodeT, Queryable};
+use launcher::app::Core;
+use launcher::common::{Env, Res};
+use launcher::game::Game;
+use launcher::lang;
+use launcher::mods::ModFolder;
+use launcher::releases::{Answer, Net, Web};
+use launcher::ui::App;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// Release lists come from a file. GitHub's API is never asked.
+struct NoApi(Web);
+impl Net for NoApi {
+    fn get(&self, url: &str, timeout: Duration) -> io::Result<Answer> {
+        let text = match url.rsplit('/').next() {
+            Some("index.json") => include_str!("index.json").replace("%TIME%", &chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string()),
+            Some("sources.json") => "[]".into(),
+            _ if url.starts_with("https://api.github.com/") => return Err(io::Error::other("no API")),
+            _ => return self.0.get(url, timeout),
+        };
+        Ok(Answer { status: 200, headers: vec![], body: Box::new(io::Cursor::new(text)) })
+    }
+}
+
+struct Window(Harness<'static, App>, usize);
+impl Window {
+    fn wait(&mut self) {
+        let end = Instant::now() + Duration::from_secs(90);
+        self.0.run_steps(3);
+        while !self.0.state().idle() {
+            assert!(Instant::now() < end, "still working");
+            std::thread::sleep(Duration::from_millis(20));
+            self.0.step();
+        }
+        self.0.run_steps(4);
+    }
+    fn click(&mut self, name: &str) {
+        self.0.get_all_by_label(name).find(|n| n.accesskit_node().role() != Role::Label).unwrap_or_else(|| panic!("nothing to click: {name}")).click();
+        self.wait();
+    }
+    fn sees(&self, text: &str) -> bool {
+        self.0.query_all_by_label_contains(text).next().is_some()
+    }
+    fn picture(&mut self, name: &str) {
+        self.1 += 1;
+        let Ok(dir) = std::env::var("UI_PICTURES") else { return };
+        // Without the message at the bottom, and with every animation at its end.
+        self.0.run_steps(12);
+        self.0.render().unwrap().save(Path::new(&dir).join(format!("{:02}-{name}.png", self.1))).unwrap();
+    }
+}
+
+fn write(file: PathBuf, text: &str) {
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(file, text).unwrap();
+}
+
+#[test]
+fn a_player_can_do_everything() -> Res<()> {
+    let root = std::env::temp_dir().join(format!("dct-launcher-ui-{}", std::process::id()));
+    let game = Game::new(root.join("DataCenter Tycoon"));
+    write(game.win64().join("AITycoon-Win64-Shipping.exe"), "fake");
+    write(root.join("saves/My company.sav"), "one");
+    for (id, json) in [
+        ("SolarRoof", r#""name":"Solar Roof","description":"Solar panels for the roof.","version":"1.2.0","author":"Alex","coop":"working","settings":[
+            {"key":"power","type":"number","label":"Power per panel","help":"How much one panel makes.","default":2.5,"min":0.5,"max":10,"step":0.5,"unit":"kW"},
+            {"key":"night","type":"bool","label":"Works at night","default":false},
+            {"key":"color","type":"choice","label":"Color","default":"blue","options":[{"value":"blue","label":"Blue"},{"value":"black","label":"Black"}]}]"#),
+        ("CoffeeCorner", r#""name":"Coffee Corner","description":"A coffee machine for the office.","version":"0.3.0","author":"Kim","coop":"testing","requires":["SolarRoof"]"#),
+        ("NightShift", r#""name":"Night Shift","description":"Staff works at night.","version":"2.0.1","author":"Alex""#),
+    ] {
+        write(game.root.join(format!("DCTMods/{id}/mod.json")), &format!(r#"{{"id":"{id}",{json}}}"#));
+        write(game.root.join(format!("DCTMods/{id}/main.lua")), "");
+    }
+    write(game.root.join("DCTMods/SolarRoof/buildables/panel.json"), "{}");
+    lang::choose("en");
+    let mut env = Env::new(root.join("data"), root.join("docs"), root.join("saves"));
+    env.is_game_running = Box::new(|| false);
+    let folder = ModFolder { env: Arc::new(Env::new(root.join("data"), root.join("docs"), root.join("saves"))), game: game.clone() };
+    let is_on = |id: &str| folder.list().map(|all| all.iter().any(|m| m.id == id && m.on));
+    let core = Core::new(env, NoApi(Web::new()), Some(game.root.clone()), None, vec![]);
+    let mut w = Window(Harness::builder().allow_missing_glyphs().with_size([1280.0, 860.0]).build_eframe(|cc| App::new(&cc.egui_ctx, core)), 0);
+
+    w.wait();
+    assert!(w.sees("Get your game ready for mods"));
+    w.picture("setup");
+    w.click("Install mod support");
+    assert!(w.sees("Solar Roof") && w.sees("My mods"), "the setup ends with the mods");
+    w.picture("mods");
+
+    // Settings are saved at once.
+    w.click("Solar Roof, Alex, 1.2.0");
+    assert!(w.sees("Power per panel"));
+    w.picture("mod");
+    w.click("Works at night");
+    assert!(folder.settings("SolarRoof", "en")?.iter().any(|s| s.key == "night" && s.current == launcher::settings::Val::Bool(true)));
+
+    // Turning a mod off waits, and asks first because saves change.
+    w.click("Use Solar Roof");
+    assert!(w.sees("1 change waiting") && is_on("SolarRoof")?);
+    w.picture("queue");
+    w.click("Apply changes");
+    assert!(w.sees("Turn off Solar Roof?") && is_on("SolarRoof")?);
+    w.picture("question");
+    w.0.key_press(Key::Enter);
+    w.wait();
+    assert!(!w.sees("Turn off Solar Roof?") && is_on("SolarRoof")?, "Enter on a new question changes nothing");
+    w.click("Apply changes");
+    w.click("Back up saves and apply");
+    assert!(!is_on("SolarRoof")? && !w.sees("change waiting"));
+    w.click("Close details");
+
+    w.click("Get mods");
+    assert!(w.sees("Longer Cables") && w.sees("Installed") == false);
+    w.picture("get");
+    w.click("Install Longer Cables");
+    assert!(is_on("LongerCables")? && w.sees("Installed"));
+    let name = w.0.get_all_by_label_contains("Longer Cables, ").next().unwrap().accesskit_node().label().unwrap();
+    w.click(&name);
+    w.picture("release");
+    w.click("Show changelog");
+    w.picture("changelog");
+    w.0.key_press(Key::Escape);
+    w.wait();
+    assert!(!w.sees("Changelog of"));
+
+    w.click("New profile");
+    w.0.get_by_role_and_label(Role::TextInput, "Name").type_text("Co-op");
+    w.wait();
+    w.picture("profile");
+    w.click("All mods off");
+    w.click("Create profile");
+    assert!(w.sees("Profile Co-op is active.") && !is_on("LongerCables")?);
+    w.picture("profiles");
+    w.click("My mods");
+    w.click("Share code");
+    assert!(w.sees("Share Co-op"));
+    w.0.key_press(Key::Escape);
+    w.wait();
+
+    w.click("Saves");
+    assert!(w.sees("Today"));
+    w.picture("saves");
+    w.click("Settings");
+    w.picture("settings");
+    w.click("Watch the log");
+    w.picture("log");
+    w.0.key_press(Key::Escape);
+    w.wait();
+
+    for code in ["de", "ja"] {
+        lang::choose(code);
+        launcher::ui::look::fonts(&w.0.ctx);
+        for (size, kind) in [([1280.0, 860.0], ""), ([760.0, 520.0], "-small")] {
+            w.0.set_size(size.into());
+            w.wait();
+            for (tab, name) in [("My mods", "mods"), ("Get mods", "get"), ("Saves", "saves"), ("Settings", "settings")] {
+                w.click(&lang::t(tab));
+                w.picture(&format!("{name}-{code}{kind}"));
+            }
+        }
+    }
+    drop(w);
+    fs::remove_dir_all(&root)?;
+    Ok(())
+}

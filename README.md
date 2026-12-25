@@ -55,8 +55,8 @@ Authors can say whether their mod works in co-op. **Get mods** and **My mods** s
 The launcher speaks English, German and Japanese. It starts in the language of Windows, and you can change that under **Settings**.
 Mods show their descriptions and settings in your language if their authors added it, otherwise in English.
 
-To add a language, copy [de.json](src/Core/lang/de.json) to a file named after the language code, such as `fr.json`,
-and translate the right side. The tests report missing texts.
+To add a language, copy [de.json](lang/de.json) to a file named after the language code, such as `fr.json`,
+translate the right side, and add the file to `src/lang.rs`. The tests report missing texts.
 
 ## Mod settings
 
@@ -76,22 +76,25 @@ Modders describe them in `mod.json`: see [Settings for players](https://github.c
 - Nothing is changed while the game runs.
 - Downloads come from GitHub and are only used if their SHA-256 checksum matches.
 - Mods that change game code stay off until you allow them. Your saves are backed up first.
-- The only connections are to GitHub, plus those of the Microsoft WebView2 component that draws the window.
+- The only connections are to GitHub.
 
 ## Build
 
-Needs the .NET 10 SDK.
+The launcher is written in Rust, window included ([egui](https://github.com/emilk/egui)). Needs [Rust](https://rustup.rs) with the MSVC toolchain.
 
 ```powershell
-.\build.ps1
-dotnet run --project tests
+cargo build --release
+cargo test
 ```
 
-The tests use a made-up game folder in your temp directory and real downloads.
+The exe is `target\release\ModRack-Launcher.exe`.
+
+The tests use made-up game folders in your temp directory and real downloads. One of them clicks through the whole window:
+set `UI_PICTURES` to a folder to get a picture of every page.
 To try the app without touching the real game: `ModRack-Launcher.exe --game <folder> --data <folder>`.
 Add `--sources <file>` to use a local `sources.json` instead of the published one.
 
-The fonts Sofia Sans and Sofia Sans Condensed are licensed under the [SIL Open Font License](src/App/ui/OFL.txt).
+The fonts Sofia Sans and Sofia Sans Condensed are licensed under the [SIL Open Font License](assets/OFL.txt).
 
 ## License
 
