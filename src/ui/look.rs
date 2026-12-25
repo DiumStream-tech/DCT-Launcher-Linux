@@ -237,15 +237,14 @@ pub fn icon(painter: &Painter, i: Icon, center: Pos2, size: f32, color: Color32)
     }
 }
 
-/// The rack with three units.
+/// A mod drops between two rack rails: an M. The same drawing as in assets/icon.png, on a grid of 256.
 pub fn logo(painter: &Painter, rect: Rect) {
-    let k = rect.width() / 34.0;
-    let at = |x: f32, y: f32| rect.min + vec2(x, y) * k;
-    painter.rect_stroke(Rect::from_min_max(at(3.0, 2.0), at(31.0, 32.0)), 3.0 * k, Stroke::new((2.0 * k).max(1.2), INK), StrokeKind::Middle);
-    for (i, y) in [7.0, 15.0, 23.0].into_iter().enumerate() {
-        painter.rect_filled(Rect::from_min_max(at(7.0, y), at(27.0, y + 5.0)), 0.0, Color32::from_rgb(0x4a, 0x4a, 0x50));
-        painter.circle_filled(at(24.0, y + 2.5), 1.6 * k, if i == 2 { AMBER } else { LIME });
-    }
+    let at = |(x, y): (f32, f32)| rect.min + vec2(x, y) * (rect.width() / 256.0);
+    let fill = |points: &[(f32, f32)], color| _ = painter.add(egui::Shape::Path(egui::epaint::PathShape::convex_polygon(points.iter().map(|p| at(*p)).collect(), color, Stroke::NONE)));
+    let rail = [(24.0, 32.0), (43.52, 32.0), (78.0, 91.72), (78.0, 224.0), (24.0, 224.0)];
+    fill(&rail, INK);
+    fill(&rail.map(|(x, y)| (256.0 - x, y)), INK);
+    fill(&[(62.0, 32.0), (194.0, 32.0), (128.0, 146.32)], LIME);
 }
 
 /// A colored square with the first letter of a profile. The color comes from its id, so it stays after a rename.
