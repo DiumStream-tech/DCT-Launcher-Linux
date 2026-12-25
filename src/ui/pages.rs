@@ -134,6 +134,19 @@ impl App {
         if s.running {
             note(ui, AMBER, |ui| p(ui, t("Close the game to change mods or restore saves.")));
         }
+        #[cfg(target_os = "linux")]
+        if s.launch_option_missing {
+            use crate::win::LAUNCH_OPTION;
+            note(ui, AMBER, |ui| {
+                p(ui, t("Mods only load if Steam starts the game with this launch option. In Steam, right-click the game, choose Properties and paste it under Launch Options."));
+                text(ui, LAUNCH_OPTION, egui::FontId::monospace(14.0), INK);
+                small(ui, t("This note goes away once Steam has saved the option. That can take until Steam is closed."));
+                if ui.add(btn(Kind::Plain, t("Copy launch option"))).clicked() {
+                    ui.copy_text(LAUNCH_OPTION.into());
+                    self.say(t("Launch option copied"));
+                }
+            });
+        }
         if !s.launcher_update.is_empty() {
             note(ui, LIME, |ui| {
                 if self.updating {
@@ -794,7 +807,7 @@ impl App {
         let windows = win::language();
         let all = lang::all();
         let own = all.iter().find(|l| l.0 == windows).map_or("English", |l| &l.1);
-        let like = (lang::LIKE_WINDOWS, tf("Like Windows ({0})", &[&own]));
+        let like = (lang::LIKE_WINDOWS, if cfg!(windows) { tf("Like Windows ({0})", &[&own]) } else { tf("Like the system ({0})", &[&own]) });
         let now = lang::chosen();
         // The languages are named in their own language, so everyone finds theirs.
         let choices: Vec<_> = std::iter::once(like).chain(all.iter().cloned()).collect();
@@ -836,7 +849,7 @@ impl App {
             self.option(ui, t("Back up saves every day you play"), t("When you press Play and there is no backup from today yet. On top of the backups before risky changes."), o.daily_backup, |x| x.daily_backup = !o.daily_backup);
             self.option(ui, t("Close the launcher when the game starts"), t("Start it again to change mods."), o.close_on_play, |x| x.close_on_play = !o.close_on_play);
             setting_row(ui, super::NAME, &tf("You have version {0}.", &[&VERSION]), |ui| {
-                if ui.add_enabled(!self.busy, btn(Kind::Outline, t("Check for updates"))).clicked() {
+                if cfg!(windows) && ui.add_enabled(!self.busy, btn(Kind::Outline, t("Check for updates"))).clicked() {
                     self.act(|core| core.check_launcher(), |_, v| if v.is_empty() { t("You have the newest version.") } else { tf("ModRack Launcher {0} is available.", &[&v]) });
                 }
                 if ui.add(btn(Kind::Link, t("What's new"))).clicked() {

@@ -22,7 +22,7 @@ impl Game {
         Game { root: root.into() }
     }
     pub fn win64(&self) -> PathBuf {
-        self.root.join(r"AITycoon\Binaries\Win64")
+        self.root.join("AITycoon").join("Binaries").join("Win64")
     }
     pub fn ue4ss(&self) -> PathBuf {
         self.win64().join("ue4ss")
@@ -55,11 +55,16 @@ impl Game {
 
     /// Looks through every Steam library for the game.
     pub fn find() -> Option<PathBuf> {
+        #[cfg(windows)]
         let steam = [
             win::registry_text(true, r"Software\Valve\Steam", "SteamPath"),
             win::registry_text(false, r"SOFTWARE\WOW6432Node\Valve\Steam", "InstallPath"),
         ];
-        steam.into_iter().flatten().flat_map(|s| libraries(&full(Path::new(&s)))).map(|l| in_library(&l)).find(|p| Game::is_game(p))
+        #[cfg(windows)]
+        let steam = steam.into_iter().flatten().map(|s| full(Path::new(&s)));
+        #[cfg(target_os = "linux")]
+        let steam = win::steam_folders().into_iter();
+        steam.flat_map(|s| libraries(&s)).map(|l| in_library(&l)).find(|p| Game::is_game(p))
     }
 }
 
@@ -68,7 +73,7 @@ fn manifest(apps: &Path) -> PathBuf {
 }
 
 pub fn libraries(steam: &Path) -> Vec<PathBuf> {
-    let vdf = read_text(&steam.join(r"steamapps\libraryfolders.vdf")).unwrap_or_default();
+    let vdf = read_text(&steam.join("steamapps").join("libraryfolders.vdf")).unwrap_or_default();
     let more = Regex::new(r#""path"\s+"([^"]+)""#).unwrap();
     std::iter::once(steam.to_path_buf()).chain(more.captures_iter(&vdf).map(|m| m[1].replace(r"\\", r"\").into())).collect()
 }

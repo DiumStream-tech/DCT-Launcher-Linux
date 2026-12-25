@@ -2,6 +2,8 @@
 use crate::lang;
 use eframe::egui::text::{LayoutJob, TextWrapping};
 use eframe::egui::{self, Align2, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Frame, Galley, Margin, Painter, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2, Widget, WidgetInfo, pos2, vec2};
+use std::path::PathBuf;
+#[cfg(windows)]
 use std::path::Path;
 use std::sync::Arc;
 
@@ -42,10 +44,9 @@ pub fn fonts(ctx: &egui::Context) {
     for (name, data) in own {
         f.font_data.insert(name.into(), Arc::new(FontData::from_static(data)));
     }
-    let windows = std::env::var("SystemRoot").unwrap_or(r"C:\Windows".into());
     let mut system = |name: &str, file: &str| {
-        let data = std::fs::read(Path::new(&windows).join("Fonts").join(file)).ok()?;
-        f.font_data.insert(name.into(), Arc::new(FontData::from_owned(data)));
+        let (file, index) = system_font(file)?;
+        f.font_data.insert(name.into(), Arc::new(FontData { index, ..FontData::from_owned(std::fs::read(file).ok()?) }));
         Some(name.to_string())
     };
     let ja = lang::shown() == "ja";
@@ -57,6 +58,20 @@ pub fn fonts(ctx: &egui::Context) {
     f.families.insert(FontFamily::Name("title".into()), set(["cond", "cond-ext"], &kana_bold));
     f.families.insert(FontFamily::Monospace, mono.into_iter().chain(set(["body", "body-ext"], &kana)).collect());
     ctx.set_fonts(f);
+}
+
+#[cfg(windows)]
+fn system_font(file: &str) -> Option<(PathBuf, u32)> {
+    let windows = std::env::var("SystemRoot").unwrap_or(r"C:\Windows".into());
+    Some((Path::new(&windows).join("Fonts").join(file), 0))
+}
+#[cfg(target_os = "linux")]
+fn system_font(file: &str) -> Option<(PathBuf, u32)> {
+    crate::win::font(match file {
+        "YuGothM.ttc" => "sans:lang=ja",
+        "YuGothB.ttc" => "sans:lang=ja:bold",
+        _ => "monospace",
+    })
 }
 
 pub fn style(ctx: &egui::Context) {

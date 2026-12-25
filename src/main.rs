@@ -25,8 +25,12 @@ fn main() {
     };
     let core = Core::new(env, Web::new(), arg("--game"), arg("--sources"), args.clone());
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")).unwrap_or_default();
+    let viewport = egui::ViewportBuilder::default().with_title(ui::NAME).with_icon(icon).with_decorations(false).with_inner_size([1280.0, 860.0]).with_min_inner_size([760.0, 520.0]);
+    // Wayland takes the icon from modrack-launcher.desktop.
+    #[cfg(target_os = "linux")]
+    let viewport = viewport.with_app_id("modrack-launcher");
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_title(ui::NAME).with_icon(icon).with_decorations(false).with_inner_size([1280.0, 860.0]).with_min_inner_size([760.0, 520.0]),
+        viewport,
         centered: true,
         ..Default::default()
     };

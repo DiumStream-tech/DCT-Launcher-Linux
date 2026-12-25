@@ -626,6 +626,12 @@ fn find_mod(names: &[String]) -> Res<String> {
 
 /// Where a file of a ZIP goes. Refuses everything outside of root.
 pub fn safe_path(root: &Path, relative: &str) -> Res<PathBuf> {
+    // Some tools write ZIPs with backslashes, and only Windows sees folders and drives in them.
+    #[cfg(unix)]
+    let relative = &match relative.contains(':') {
+        true => "..".into(), // refused below
+        false => relative.replace('\\', "/"),
+    };
     let file = full(&root.join(relative));
     if is_inside(&file, root) { Ok(file) } else { user(t("This ZIP contains unsafe file paths. Nothing was installed.")) }
 }

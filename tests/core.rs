@@ -20,8 +20,8 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{self, Write};
-use std::os::windows::fs::OpenOptionsExt;
-use std::os::windows::process::CommandExt;
+#[cfg(windows)]
+use std::os::windows::{fs::OpenOptionsExt, process::CommandExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
@@ -76,7 +76,8 @@ fn set_modified(f: &Path, time: SystemTime) {
 fn ago(minutes: i64) -> DateTime<Utc> {
     Utc::now() - Span::minutes(minutes)
 }
-/// Others can read the file, but not change it.
+/// Others can read the file, but not change it. Linux has no such lock.
+#[cfg(windows)]
 fn in_use(f: &Path) -> fs::File {
     fs::OpenOptions::new().read(true).share_mode(1).open(f).unwrap()
 }
@@ -250,13 +251,13 @@ fn run(root: &Path) {
     let env = Arc::new(env_at(root, "data", "docs"));
     let at = |dir: &str| env_at(root, dir, "docs");
     let lib = root.join("lib");
-    let game = Game::new(lib.join(r"steamapps\common\DataCenter Tycoon"));
+    let game = Game::new(lib.join("steamapps/common/DataCenter Tycoon"));
     let exe = game.win64().join("AITycoon-Win64-Shipping.exe");
     write(&exe, "fake");
     write(env.saves_dir.join("a.sav"), "one");
 
     // Finding the game
-    write(root.join(r"steam\steamapps\libraryfolders.vdf"), format!("\"0\" {{ \"path\"  \"{}\" }}", lib.display().to_string().replace('\\', r"\\")));
+    write(root.join("steam/steamapps/libraryfolders.vdf"), format!("\"0\" {{ \"path\"  \"{}\" }}", lib.display().to_string().replace('\\', r"\\")));
     let found = game::libraries(&root.join("steam")).iter().map(|l| game::in_library(l)).find(|p| Game::is_game(p));
     ok(found.as_ref() == Some(&game.root), "finds the game in a second Steam library");
     ok(!Game::is_game(root), "rejects a folder without the game");
@@ -271,13 +272,22 @@ fn run(root: &Path) {
     ok(while_mcp(install).starts_with("An AI assistant") && !game.ue4ss().exists(), "setup refuses while an AI assistant uses the ModKit");
     {
         // The real search: a program called dctmk_mcp.exe in one folder, but not in another.
-        let (inside, outside) = (root.join(r"mcp\Win64"), root.join(r"mcp\Win64x"));
-        let ping = Path::new(&std::env::var("SystemRoot").unwrap()).join(r"System32\PING.EXE");
-        write(inside.join(r"ue4ss\dctmk_mcp.exe"), fs::read(ping).unwrap());
-        let mut p = std::process::Command::new(inside.join(r"ue4ss\dctmk_mcp.exe")).args(["-n", "30", "127.0.0.1"])
-            .stdout(std::process::Stdio::null()).creation_flags(0x0800_0000).spawn().unwrap();
+        let (inside, outside) = (root.join("mcp/Win64"), root.join("mcp/Win64x"));
+        let exe = inside.join("ue4ss/dctmk_mcp.exe");
+        #[cfg(windows)]
+        let mut p = {
+            let ping = Path::new(&std::env::var("SystemRoot").unwrap()).join("System32/PING.EXE");
+            write(&exe, fs::read(ping).unwrap());
+            std::process::Command::new(&exe).args(["-n", "30", "127.0.0.1"]).stdout(std::process::Stdio::null()).creation_flags(0x0800_0000).spawn().unwrap()
+        };
+        // Wine shows its programs with their Windows path.
+        #[cfg(target_os = "linux")]
+        let mut p = {
+            use std::os::unix::process::CommandExt;
+            std::process::Command::new("sleep").arg0(format!("Z:{}", exe.display()).replace('/', "\\")).arg("30").spawn().unwrap()
+        };
         let count = Env::new(root.into(), root.into(), root.into()).mcp_running_in;
-        ok(count(&inside) == 1 && count(&outside) == 0 && count(&root.join(r"mcp\Win")) == 0, "finds dctmk_mcp.exe only inside the game folder");
+        ok(count(&inside) == 1 && count(&outside) == 0 && count(&root.join("mcp/Win")) == 0, "finds dctmk_mcp.exe only inside the game folder");
         p.kill().unwrap();
         p.wait().unwrap();
     }
@@ -300,7 +310,7 @@ fn run(root: &Path) {
 
     // Damaged download
     let bad = Releases::new(&at("data2"), Fake("changed".into()), None);
-    ok(says(bad.download(&ue4ss())).contains("damaged") && all_files(root.join(r"data2\cache")).is_empty(), "rejects a download with a wrong checksum");
+    ok(says(bad.download(&ue4ss())).contains("damaged") && all_files(root.join("data2/cache")).is_empty(), "rejects a download with a wrong checksum");
 
     // Pre-releases
     let one = parse_kit(&[rel("v0.3.0", true), rel("v0.2.0", false), rel("v0.1.0", false)]);
@@ -344,7 +354,7 @@ fn run(root: &Path) {
     many.mods(true).unwrap();
     ok(net.count() == asked + 1, "looking again right away only asks for what is missing");
     ok(many.problem().is_empty(), "a community repo that is gone is no general problem");
-    for f in all_files(root.join(r"data4\cache")) {
+    for f in all_files(root.join("data4/cache")) {
         set_modified(&f, ago(3).into());
     }
     net.with(|s| s.down = true);
@@ -417,7 +427,7 @@ fn run(root: &Path) {
     let part = index(Utc::now(), &[own_1(), ("amy/mods", vec![])]).replace(r#""amy/mods":[]"#, r#""amy/mods":[{"tag_name":"Cool-v1.0.0"}]"#);
     ok(with("index8", Some(part)) == ("LongerCables=1.0.0 Cool=2.0.0 Bobs=2.0.0".into(), 2), "index: only projects that are missing or broken in it are asked directly");
     // Cool 2.0.0 was asked for directly ten minutes ago, the index is 20 minutes old.
-    let newer = root.join(r"index9\cache\amy~mods.json");
+    let newer = root.join("index9/cache/amy~mods.json");
     write(&newer, &cool_2);
     set_modified(&newer, ago(10).into());
     ok(with("index9", Some(full_index(ago(20)))) == ("LongerCables=1.0.0 Cool=2.0.0 Bobs=1.0.0".into(), 0), "index: never replaces a newer list");
@@ -546,7 +556,7 @@ fn run(root: &Path) {
     let first = backups.list().unwrap().pop().unwrap();
     backups.restore(&first.id).unwrap();
     ok(read(&a) == "one" && b.is_file(), "restore brings the old save back, keeps others");
-    ok(read(env.backups_dir().join(&backups.list().unwrap()[0].id).join(r"SaveGames\a.sav")) == "two", "restore backs up the current save first");
+    ok(read(env.backups_dir().join(&backups.list().unwrap()[0].id).join("SaveGames/a.sav")) == "two", "restore backs up the current save first");
     ok(!says(backups.restore(r"..\..\x")).is_empty(), "restore refuses unknown ids");
 
     // Game log
@@ -562,7 +572,7 @@ fn run(root: &Path) {
         files.iter().for_each(|(f, x)| write(dir(id).join(f), x));
     };
     // The ModKit on GitHub may be older than 0.3.0, so the test pretends.
-    let api = game.modkit().join(r"Scripts\dctmk\api.lua");
+    let api = game.modkit().join("Scripts/dctmk/api.lua");
     let api_text = read(&api);
     write(&api, "VERSION = \"0.3.0\"");
     make("PartsA", r#","min_modkit":"0.3.0""#, &[("parts/a.json", r#"{"parts":[]}"#)]);
@@ -694,7 +704,7 @@ fn run(root: &Path) {
     let begin = (Local::now() - Span::minutes(1)).format("%Y-%m-%d %H:%M:%S").to_string();
     let l = |text: &str| format!("[{begin}.1234567] {text}\n");
     let k = |text: &str| l(&format!("[Lua] [DCTModKit] {text}"));
-    let path_error = format!("ERROR: deliveries: {}/DCTMods/a.lua C:\\Users\\Jane Doe\\x", game.root.display().to_string().replace('\\', "/"));
+    let path_error = format!("ERROR: deliveries: {}{}/DCTMods/a.lua C:\\Users\\Jane Doe\\x", if cfg!(windows) { "" } else { "Z:" }, game.root.display().to_string().replace('\\', "/"));
     write_log([l("UE4SS - v4.0.0"), k("ERROR: [Good] from an earlier load"), k("DCT ModKit 0.4.0 starting, mods folder: x"), l("FArchiveState::ArIsError = 0x29"),
         k("ERROR: [Good] main.lua: line 4\nstack one\nstack two"), k("ERROR: [Good] timer: oops"), k("ERROR: [Good] timer: oops"), k("loaded Good 1.0.0 (0 tweaks)"),
         k("ERROR: mod 'Good' failed in event 'x': bad"), k("ERROR: mod 'Gone' not loaded: x"), k("WARN: [Good] wants to change game code"), k("[Good] my own error"), k(&path_error)].concat());
@@ -708,12 +718,15 @@ fn run(root: &Path) {
     lang::choose("de");
     ok(text() == sent, "report: always in English");
     lang::choose("en");
-    let crash = root.join(r"Crashes\UECC-Windows-1");
+    let crash = root.join("Crashes/UECC-Windows-1");
     write(crash.join("CrashContext.runtime-xml"), "<CrashType>Ensure</CrashType>");
     ok(!last().unwrap().crashed, "report: an ensure is no crash");
     write(crash.join("CrashContext.runtime-xml"), "<CrashType>GPUCrash</CrashType>");
     ok(last().unwrap().crashed, "report: sees a crash after the start");
+    #[cfg(windows)]
     launcher::win::set_created(&crash, ago(24 * 60).into()).unwrap();
+    #[cfg(target_os = "linux")] // where nobody can change that time
+    fs::remove_dir_all(&crash).unwrap();
     ok(!last().unwrap().crashed, "report: an older crash does not count");
     set_modified(&game.log(), SystemTime::now() - Duration::from_secs(3));
     mods.install(&zips.make("g2.zip", &[("Good/mod.json", r#"{"id":"Good","version":"1.1.0"}"#)]), None).unwrap();
@@ -723,7 +736,7 @@ fn run(root: &Path) {
 
     // Removing everything and bringing it back
     let resets = Resets { env: env.clone(), backups: backups.clone() };
-    let foreign = game.lua_mods().join(r"Foreign\main.lua");
+    let foreign = game.lua_mods().join("Foreign/main.lua");
     write(&foreign, "x");
     let mut p = foreign.metadata().unwrap().permissions();
     p.set_readonly(true);
@@ -732,20 +745,21 @@ fn run(root: &Path) {
     let listed = || resets.list(&game).unwrap();
     ok(while_running(|| resets.create(&game)).starts_with("Close") && tree(&game.root) == before.0, "reset: not while the game runs");
     ok(while_mcp(|| resets.create(&game)).starts_with("An AI assistant") && tree(&game.root) == before.0, "reset: not while an AI assistant uses the ModKit");
+    #[cfg(windows)]
     {
         let _open = in_use(&game.mods_txt());
         ok(matches!(resets.create(&game), Err(Error::Io(_))) && listed().is_empty() && !has_dir(env.resets_dir(), |_| true), "reset: a file in use stops it");
     }
     ok(tree(&game.root) == before.0, "reset: and then nothing is changed");
     ok(resets.create(&game).unwrap() && all_files(&game.root) == [exe.clone()] && !game.mods().exists() && !game.ue4ss().exists(), "reset: only the game is left");
-    ok(tree(&env.saves_dir) == before.1 && backups.list().unwrap().len() == before.2 + 2, "reset: saves stay and are backed up");
+    ok(tree(&env.saves_dir) == before.1 && backups.list().unwrap().len() == before.2 + if cfg!(windows) { 2 } else { 1 }, "reset: saves stay and are backed up");
     ok(ue_state() == State::Missing && kit_state() == State::Missing && mods.list().unwrap().is_empty() && says(resets.create(&game)).starts_with("There are no"), "reset: nothing left to remove");
     ok(listed().len() == 1 && listed()[0].mods == before.3 && resets.list(&Game::new(root)).unwrap().is_empty(), "reset: can be undone, only for this game folder");
     install().unwrap();
     mods.install(&b1, None).unwrap();
     resets.restore(&game, &listed()[0].id).unwrap();
     ok(tree(&game.root) == before.0, "reset: everything comes back exactly as it was");
-    ok(listed().is_empty() && has_dir(env.resets_dir(), |d| name_of(d).ends_with(" replaced") && d.join(r"DCTMods\Backy\mod.json").is_file()), "reset: what was installed in between is kept");
+    ok(listed().is_empty() && has_dir(env.resets_dir(), |d| name_of(d).ends_with(" replaced") && d.join("DCTMods/Backy/mod.json").is_file()), "reset: what was installed in between is kept");
     writable(&foreign);
     fs::remove_dir_all(foreign.parent().unwrap()).unwrap();
     ["Backy", "Good"].iter().for_each(|id| drop(mods.remove(id).unwrap()));
@@ -820,8 +834,9 @@ fn run(root: &Path) {
 
     // A file in use
     let mid = tree(&game.mods());
-    let default = profile("Default").id;
+    #[cfg(windows)]
     {
+        let default = profile("Default").id;
         let _open = in_use(&order);
         ok(matches!(profiles.switch(&default), Err(Error::Io(_))), "profiles: a file in use stops the switch");
     }
@@ -898,9 +913,9 @@ fn run(root: &Path) {
     let chosen = Options { daily_backup: false, close_on_play: true };
     chosen.save(&other).unwrap();
     ok(Options::load(&other) == chosen, "options: are remembered");
-    write(root.join(r"opt\options.json"), r#"{"dailyBackup": false, "closeOnPlay": true}"#);
+    write(root.join("opt/options.json"), r#"{"dailyBackup": false, "closeOnPlay": true}"#);
     ok(Options::load(&other) == chosen, "options: the file of 1.0.4 is read");
-    write(root.join(r"opt\options.json"), "{oops");
+    write(root.join("opt/options.json"), "{oops");
     ok(Options::load(&other) == Options::default(), "options: a broken file means defaults");
 
     // Release data: downloads, date and game build
@@ -920,9 +935,9 @@ fn run(root: &Path) {
     let x = with_body(&BODY.replace("New stuff.", "Co-op: working\nNew stuff.").replace("- faster", "- faster\n- Co-op: working")).remove(0);
     ok(x.summary == "New stuff." && x.coop == Some(Coop::Working) && x.news[0].lines == ["- faster"], "co-op: the line is not part of the text");
     ok(game.build().is_empty(), "game build: empty without Steam's file");
-    write(lib.join(r"steamapps\appmanifest_5458740.acf"), "\"AppState\"\n{\n\t\"appid\"\t\t\"5458740\"\n\t\"buildid\"\t\t\"27393617\"\n}\n");
+    write(lib.join("steamapps/appmanifest_5458740.acf"), "\"AppState\"\n{\n\t\"appid\"\t\t\"5458740\"\n\t\"buildid\"\t\t\"27393617\"\n}\n");
     ok(game.build() == "27393617", "game build: read from Steam's appmanifest");
-    fs::remove_file(lib.join(r"steamapps\appmanifest_5458740.acf")).unwrap();
+    fs::remove_file(lib.join("steamapps/appmanifest_5458740.acf")).unwrap();
 
     // Language
     let calls = Regex::new(r#"\b(?:t|tf|mark|create)\(\s*"((?:[^"\\]|\\.)*)""#).unwrap();
@@ -1009,9 +1024,10 @@ fn run(root: &Path) {
     fs::create_dir_all(&old_dir).unwrap();
     ok(Env::renamed(&parent) == new_dir && old_dir.is_dir(), "folders: an existing ModRack Launcher folder wins, nothing is merged");
     let locked = root.join("folders2");
-    write(locked.join(r"DCT Launcher\open.txt"), "");
+    write(locked.join("DCT Launcher/open.txt"), "");
+    #[cfg(windows)]
     {
-        let _open = in_use(&locked.join(r"DCT Launcher\open.txt"));
+        let _open = in_use(&locked.join("DCT Launcher/open.txt"));
         ok(Env::renamed(&locked) == locked.join("DCT Launcher"), "folders: if renaming fails, the old folder is used");
     }
     let up_net = FakeNet::new(&[("api.github.com/repos/MajinBarx/DCT-Launcher/", list(&[exe_of("v9.0.0", true, NEW)])), ("/v9.0.0/ModRack-Launcher.exe", "new exe".into())]);
@@ -1026,7 +1042,7 @@ fn run(root: &Path) {
     ok(refused.load(SeqCst) == 0, "the tests don't use GitHub's API");
 
     // Repair and removal
-    fs::remove_file(game.modkit().join(r"Scripts\main.lua")).unwrap();
+    fs::remove_file(game.modkit().join("Scripts/main.lua")).unwrap();
     fs::remove_file(&loader).unwrap();
     let ini = game.ue4ss().join("UE4SS-settings.ini");
     let mut own = fs::read(&ini).unwrap();

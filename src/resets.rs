@@ -101,7 +101,11 @@ impl Resets {
         }
         for (_, to) in &aside {
             if remove(to).is_err() {
-                return user(tf("Mods and tools are out of the game, but Windows kept some files. Delete this folder by hand: {0}", &[&to.display()]));
+                return user(if cfg!(windows) {
+                    tf("Mods and tools are out of the game, but Windows kept some files. Delete this folder by hand: {0}", &[&to.display()])
+                } else {
+                    tf("Mods and tools are out of the game, but some files are left. Delete this folder by hand: {0}", &[&to.display()])
+                });
             }
         }
         Ok(())

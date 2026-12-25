@@ -473,5 +473,13 @@
   "Smaller sidebar": "Schmale Seitenleiste",
   "Wider sidebar": "Breite Seitenleiste",
   "Today": "Heute",
-  "Yesterday": "Gestern"
+  "Yesterday": "Gestern",
+  "The system did not allow a change in this folder. Check its permissions.": "Das System hat eine Änderung in diesem Ordner nicht erlaubt. Prüfe die Rechte des Ordners.",
+  "Mods and tools are out of the game, but some files are left. Delete this folder by hand: {0}": "Mods und Tools sind aus dem Spiel, aber einige Dateien sind übrig. Lösche diesen Ordner von Hand: {0}",
+  "Like the system ({0})": "Wie das System ({0})",
+  "The launcher is already open.": "Der Launcher ist schon offen.",
+  "Mods only load if Steam starts the game with this launch option. In Steam, right-click the game, choose Properties and paste it under Launch Options.": "Mods laden nur, wenn Steam das Spiel mit dieser Startoption startet. Klicke das Spiel in Steam mit der rechten Maustaste an, wähle Eigenschaften und füge sie bei den Startoptionen ein.",
+  "This note goes away once Steam has saved the option. That can take until Steam is closed.": "Dieser Hinweis verschwindet, sobald Steam die Option gespeichert hat. Das kann dauern, bis Steam beendet wird.",
+  "Copy launch option": "Startoption kopieren",
+  "Launch option copied": "Startoption kopiert"
 }

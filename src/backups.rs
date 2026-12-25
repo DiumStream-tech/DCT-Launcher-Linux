@@ -29,7 +29,7 @@ fn is_save(p: &Path) -> bool {
 impl Backups {
     /// Copies all saves. Returns None if there are no saves yet.
     pub fn create(&self, reason: &str) -> Res<Option<Backup>> {
-        let (saves, dir) = (&self.env.saves_dir, self.env.backups_dir());
+        let (saves, dir) = (&self.env.saves(), self.env.backups_dir());
         if !entries(saves)?.iter().any(|p| p.is_file() && is_save(p)) {
             return Ok(None);
         }
@@ -66,7 +66,7 @@ impl Backups {
         self.create("Before restoring a backup")?;
         let source = self.env.backups_dir().join(id).join("SaveGames");
         for f in files(&source)?.iter().filter(|f| is_save(f)) {
-            let target = self.env.saves_dir.join(relative(f, &source));
+            let target = self.env.saves().join(relative(f, &source));
             fs::create_dir_all(target.parent().unwrap())?;
             let tmp = with_ending(&target, ".tmp");
             fs::copy(f, &tmp)?;

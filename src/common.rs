@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 use std::cmp::Ordering;
 use std::fs;
 use std::io::{self, Read};
-use std::path::{Path, PathBuf};
+use std::path::{MAIN_SEPARATOR, MAIN_SEPARATOR_STR, Path, PathBuf};
 
 #[derive(Debug)]
 pub enum Error {
@@ -31,7 +31,11 @@ impl Error {
         match self {
             Error::User(text) => text.clone(),
             Error::Io(e) if e.kind() == io::ErrorKind::PermissionDenied => {
-                t("Windows did not allow a change in this folder. Close programs that use it, or check its permissions.")
+                if cfg!(windows) {
+                    t("Windows did not allow a change in this folder. Close programs that use it, or check its permissions.")
+                } else {
+                    t("The system did not allow a change in this folder. Check its permissions.")
+                }
             }
             Error::Io(e) => tf("A file could not be read or changed: {0}", &[e]),
             Error::Other(e) => tf("Something unexpected went wrong: {0}", &[e]),
@@ -49,6 +53,9 @@ pub struct Env {
     /// Backups and removed mods.
     pub documents_dir: PathBuf,
     pub saves_dir: PathBuf,
+    /// With the real folders on Linux, the saves are where Proton keeps them for the game that is chosen.
+    #[cfg(target_os = "linux")]
+    pub proton_saves: Option<std::sync::RwLock<PathBuf>>,
     pub is_game_running: Check,
     /// How many dctmk_mcp.exe run from inside a folder. An AI assistant starts it from the ModKit folder (ModKit 0.6.0),
     /// and while it runs, Windows does not let anyone move or delete that folder.
@@ -64,6 +71,8 @@ impl Env {
             data_dir,
             documents_dir,
             saves_dir,
+            #[cfg(target_os = "linux")]
+            proton_saves: None,
             is_game_running: Box::new(|| win::process_ids("AITycoon-Win64-Shipping.exe").next().is_some()),
             mcp_running_in: Box::new(|folder| {
                 let root = folder_prefix(folder);
@@ -74,7 +83,28 @@ impl Env {
 
     pub fn default_folders() -> Env {
         let local = win::local_app_data();
-        Env::new(Env::renamed(&local), Env::renamed(&win::documents()), local.join("AITycoon").join("Saved").join("SaveGames"))
+        #[allow(unused_mut)]
+        let mut env = Env::new(Env::renamed(&local), Env::renamed(&win::documents()), local.join("AITycoon").join("Saved").join("SaveGames"));
+        #[cfg(target_os = "linux")]
+        {
+            env.proton_saves = Some(env.saves_dir.clone().into());
+        }
+        env
+    }
+
+    pub fn saves(&self) -> PathBuf {
+        #[cfg(target_os = "linux")]
+        if let Some(dir) = &self.proton_saves {
+            return dir.read().unwrap().clone();
+        }
+        self.saves_dir.clone()
+    }
+    /// Called whenever a game folder is chosen.
+    #[cfg(target_os = "linux")]
+    pub fn game_is(&self, game: &Path) {
+        if let (Some(dir), Some(saves)) = (&self.proton_saves, win::proton_saves(game)) {
+            *dir.write().unwrap() = saves;
+        }
     }
 
     /// The folder "ModRack Launcher" in parent. Up to 0.10 it was called "DCT Launcher": that folder is renamed once.
@@ -200,11 +230,18 @@ pub fn with_ending(path: &Path, ending: &str) -> PathBuf {
 }
 
 pub fn full(path: &Path) -> PathBuf {
-    std::path::absolute(path).unwrap_or(path.to_path_buf())
+    let path = std::path::absolute(path).unwrap_or(path.to_path_buf());
+    // Only Windows takes ".." out by itself. is_inside relies on it.
+    #[cfg(unix)]
+    let path = path.components().fold(PathBuf::new(), |mut p, c| {
+        if c == std::path::Component::ParentDir { _ = p.pop() } else { p.push(c) }
+        p
+    });
+    path
 }
 
 fn folder_prefix(folder: &Path) -> String {
-    full(folder).to_string_lossy().trim_end_matches('\\').to_string() + "\\"
+    full(folder).to_string_lossy().trim_end_matches(MAIN_SEPARATOR).to_string() + MAIN_SEPARATOR_STR
 }
 
 fn starts_with_ci(path: &Path, prefix: &str) -> bool {

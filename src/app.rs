@@ -43,6 +43,8 @@ pub struct Shown {
     pub store: Store,
     pub options: Options,
     pub offline: String,
+    /// On Linux: Steam does not start the game with UE4SS yet.
+    pub launch_option_missing: bool,
     pub backups: Vec<Backup>,
 }
 
@@ -109,7 +111,12 @@ impl Core {
         };
         let saved = read_text(&core.game_file()).ok().map(|x| PathBuf::from(x.trim())).filter(|p| Game::is_game(p));
         let path = game.or(saved).or_else(Game::find).filter(|p| Game::is_game(p));
-        *core.game.lock().unwrap() = path.map(|p| Game::new(full(&p)));
+        let game = path.map(|p| Game::new(full(&p)));
+        #[cfg(target_os = "linux")]
+        if let Some(g) = &game {
+            core.env.game_is(&g.root);
+        }
+        *core.game.lock().unwrap() = game;
         core
     }
 
@@ -135,6 +142,8 @@ impl Core {
         if !Game::is_game(folder) {
             return user(t("DataCenter Tycoon is not in this folder. In Steam, right-click the game and choose Manage, then Browse local files."));
         }
+        #[cfg(target_os = "linux")]
+        self.env.game_is(folder);
         *self.game.lock().unwrap() = Some(Game::new(folder));
         Ok(write_text(&self.game_file(), &folder.to_string_lossy())?)
     }
@@ -183,6 +192,10 @@ impl Core {
         s.reset = self.resets.list(&g)?.into_iter().next();
         s.older = mods.older(&s.mods)?.into_iter().map(|(id, (version, _))| (id, version)).collect();
         s.game_build = g.build();
+        #[cfg(target_os = "linux")]
+        {
+            s.launch_option_missing = win::launch_option_missing(&win::steam_folders());
+        }
         s.game = Some(g.root);
         Ok(s)
     }

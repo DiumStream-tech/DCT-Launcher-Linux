@@ -15,5 +15,13 @@ pub mod report;
 pub mod resets;
 pub mod settings;
 pub mod ui;
+#[cfg(windows)]
 pub mod updater;
+#[cfg(target_os = "linux")]
+#[path = "linux_updater.rs"]
+pub mod updater;
+#[cfg(windows)]
+pub mod win;
+#[cfg(target_os = "linux")]
+#[path = "linux.rs"]
 pub mod win;

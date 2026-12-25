@@ -473,5 +473,13 @@
   "Smaller sidebar": "サイドバーを縮小",
   "Wider sidebar": "サイドバーを拡大",
   "Today": "今日",
-  "Yesterday": "昨日"
+  "Yesterday": "昨日",
+  "The system did not allow a change in this folder. Check its permissions.": "フォルダーを変更できませんでした。アクセス権を確認してください。",
+  "Mods and tools are out of the game, but some files are left. Delete this folder by hand: {0}": "Mod とツールはゲームから削除されましたが、一部のファイルが残っています。次のフォルダーを手動で削除してください。{0}",
+  "Like the system ({0})": "システムと同じ（{0}）",
+  "The launcher is already open.": "ランチャーはすでに開いています。",
+  "Mods only load if Steam starts the game with this launch option. In Steam, right-click the game, choose Properties and paste it under Launch Options.": "Mod を読み込むには、Steam でこの起動オプションを設定する必要があります。Steam でゲームを右クリックして「プロパティ」を開き、「起動オプション」に貼り付けてください。",
+  "This note goes away once Steam has saved the option. That can take until Steam is closed.": "この案内は、Steam が設定を保存すると消えます。Steam を終了するまで保存されないことがあります。",
+  "Copy launch option": "起動オプションをコピー",
+  "Launch option copied": "起動オプションをコピーしました"
 }
