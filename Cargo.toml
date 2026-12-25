@@ -34,6 +34,8 @@ features = [
 
 [target.'cfg(target_os = "linux")'.dependencies]
 eframe = { version = "0.38", default-features = false, features = ["wayland", "x11"] }
+# OpenSSL goes into the file, because every distribution has another version of it.
+native-tls = { version = "0.2", features = ["vendored"] }
 rfd = { version = "0.18", default-features = false, features = ["wayland", "xdg-portal"] }
 
 [dev-dependencies]
