@@ -13,6 +13,11 @@ A Windows app that gets DataCenter Tycoon ready for mods and manages them. Unoff
 - Backs up and restores your saves, also once a day when you play
 - Shows the log of the DCT ModKit and your mods
 
+## Thank you, Uta!
+
+The look of the launcher is inspired by the design of **[uta1508](https://github.com/uta1508)**, who also helped with the UI
+and translated the launcher into Japanese. Thank you for all the work and ideas!
+
 ## Download
 
 This is an early version. Back up your saves before you rely on it.

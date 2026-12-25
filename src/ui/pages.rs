@@ -845,6 +845,14 @@ impl App {
             });
         });
         panel(ui, |ui| {
+            text(ui, t("Thank you, Uta!"), title(24.0), LIME);
+            setting_row(ui, "uta1508", &t("The look of this window is inspired by Uta's design. Uta also translated the launcher into Japanese."), |ui| {
+                if ui.add(btn(Kind::Outline, t("Uta on GitHub"))).clicked() {
+                    self.open_web("https://github.com/uta1508");
+                }
+            });
+        });
+        panel(ui, |ui| {
             text(ui, t("Game"), title(24.0), INK);
             let folder = s.game.as_ref().map(|g| g.display().to_string()).unwrap_or_default();
             setting_row(ui, &t("Game folder"), &folder, |ui| {

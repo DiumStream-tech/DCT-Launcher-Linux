@@ -2,6 +2,8 @@
 
 ## 1.1.0
 
+**A huge thank you to [uta1508](https://github.com/uta1508)!** The new window is inspired by Uta's design, and Uta helped with the UI and the Japanese translation.
+
 - **Rewritten in Rust,** with a new window: a slim bar with your pages and profiles at the left, the active profile with **Play** at the top, and details at the right. Your mods, profiles, settings and backups stay as they are
 - The Microsoft Edge WebView2 Runtime is no longer needed, and the file is much smaller
 - New logo and icon: a mod drops between two rack rails, and together they are an M
