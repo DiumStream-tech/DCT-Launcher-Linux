@@ -6,6 +6,8 @@ This is an independent community project based on [ModworksDCT/DCT-Launcher](htt
 
 This repository holds the Linux version of the launcher. From version 1.1.0 on it is written in Rust and shares its code with the Windows launcher; the Linux parts are in `src/linux.rs` and `src/linux_updater.rs`.
 
+**Status:** Linux release 1.2.0 includes the Steam Workshop features and ModUplink introduced by Windows Launcher 1.3.0. The Linux version numbers are independent from the Windows ones.
+
 ## Authorization
 
 This Linux fork is maintained and updated with the explicit permission of MajinBarx, the original ModRack Launcher author. This permission specifically covers the maintenance and continued development of the Linux version.
@@ -87,7 +89,7 @@ The launcher shows new versions of mods, and installs them only when you choose 
 
 ## Languages
 
-The interface includes **English, German, and Japanese**. Automatic language selection follows the desktop system language when a matching translation is available; otherwise, English is used. You can also select a language in **Settings**.
+The interface includes **English, French, German, and Japanese**. Automatic language selection follows the desktop system language when a matching translation is available; otherwise, English is used. You can also select a language in **Settings**.
 
 ## Community mods and safety
 

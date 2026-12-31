@@ -177,7 +177,7 @@ pub fn fact(ui: &mut Ui, what: &str, value: &str) {
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Icon {
-    Home, Search, Saves, Plus, Update, Sliders, Open, More, Share, Play, Folder, Minimize, Maximize, Close, Code,
+    Home, Search, Saves, Plus, Update, Sliders, Open, More, Share, Play, Folder, Upload, Minimize, Maximize, Close, Code,
 }
 
 /// Every icon is drawn with a few lines on a grid of 24 by 24.
@@ -239,6 +239,11 @@ pub fn icon(painter: &Painter, i: Icon, center: Pos2, size: f32, color: Color32)
         }
         Icon::Play => _ = painter.add(egui::Shape::convex_polygon(vec![at(7.0, 4.5), at(20.0, 12.0), at(7.0, 19.5)], color, Stroke::NONE)),
         Icon::Folder => line(&[(3.5, 19.0), (3.5, 5.5), (9.5, 5.5), (11.5, 8.0), (20.5, 8.0), (20.5, 19.0), (3.5, 19.0)]),
+        Icon::Upload => {
+            line(&[(12.0, 15.0), (12.0, 4.0)]);
+            line(&[(7.5, 8.5), (12.0, 4.0), (16.5, 8.5)]);
+            line(&[(4.0, 15.0), (4.0, 20.0), (20.0, 20.0), (20.0, 15.0)]);
+        }
         Icon::Minimize => line(&[(6.0, 12.0), (18.0, 12.0)]),
         Icon::Maximize => line(&[(6.5, 6.5), (17.5, 6.5), (17.5, 17.5), (6.5, 17.5), (6.5, 6.5)]),
         Icon::Close => {

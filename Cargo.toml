@@ -1,6 +1,6 @@
 [package]
 name = "modrack-launcher"
-version = "1.1.0"
+version = "1.2.0"
 edition = "2024"
 description = "Mod launcher for DataCenter Tycoon"
 license-file = "LICENSE"
@@ -17,11 +17,13 @@ path = "src/main.rs"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "glow", "system_fonts"] }
 flate2 = "1"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 regex = "1"
 rfd = { version = "0.18", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.11"
+steamworks = "0.13.1"
 ureq = { version = "3", default-features = false, features = ["native-tls"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 

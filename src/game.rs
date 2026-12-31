@@ -39,13 +39,21 @@ impl Game {
     pub fn mods(&self) -> PathBuf {
         self.root.join("DCTMods")
     }
+    /// Where Steam stores subscribed Workshop mods, one folder per item number.
+    pub fn workshop(&self) -> PathBuf {
+        self.steamapps().join("workshop").join("content").join(STEAM_APP_ID)
+    }
+    /// The Steam library folder containing steamapps.
+    pub fn steamapps(&self) -> PathBuf {
+        full(&self.root).parent().and_then(Path::parent).map(Path::to_path_buf).unwrap_or_default()
+    }
     pub fn log(&self) -> PathBuf {
         self.ue4ss().join("UE4SS.log")
     }
 
     /// The Steam build of the game, from appmanifest_5458740.acf next to "common". "" if Steam has no such file.
     pub fn build(&self) -> String {
-        let apps = full(&self.root).parent().and_then(Path::parent).map(Path::to_path_buf).unwrap_or_default();
+        let apps = self.steamapps();
         value(&manifest(&apps), "buildid").filter(|b| b.bytes().all(|c| c.is_ascii_digit())).unwrap_or_default()
     }
 

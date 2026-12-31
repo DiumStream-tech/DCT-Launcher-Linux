@@ -15,6 +15,7 @@ pub mod report;
 pub mod resets;
 pub mod settings;
 pub mod ui;
+pub mod uplink;
 #[cfg(windows)]
 pub mod updater;
 #[cfg(target_os = "linux")]

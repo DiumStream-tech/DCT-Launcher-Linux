@@ -181,6 +181,11 @@ pub fn is_id(id: &str) -> bool {
     !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
+/// The number of a Workshop item.
+pub fn is_item(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 20 && id.bytes().all(|c| c.is_ascii_digit())
+}
+
 pub fn order_file(g: &Game) -> PathBuf {
     g.mods().join("load_order.txt")
 }
@@ -208,6 +213,14 @@ fn approved_id(line: &str) -> &str {
 
 fn text_of(m: &Value, name: &str, otherwise: &str) -> String {
     json::text(m, name).unwrap_or(otherwise).to_string()
+}
+
+/// Mods that are installed here and subscribed to on the Workshop. Authors may use another id there, so the name counts too.
+/// shortcut: two different mods with the same name look like one, compare the authors once that happens.
+pub fn twice(here: &[Mod], workshop: &[Mod]) -> Vec<(Mod, Mod)> {
+    let keys = |m: &Mod| [&m.id, &m.name].map(|s| s.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase());
+    let same = |a: &Mod, b: &Mod| keys(a).iter().any(|k| !k.is_empty() && keys(b).contains(k));
+    here.iter().filter_map(|m| Some((m.clone(), workshop.iter().find(|w| same(m, w))?.clone()))).collect()
 }
 
 impl ModFolder {
@@ -299,6 +312,17 @@ impl ModFolder {
             }
         }
         found.sort_by_key(|m| (order.index_of(&m.id).unwrap_or(usize::MAX), m.id.to_lowercase()));
+        Ok(found)
+    }
+
+    /// Workshop mods on this PC. Steam and the game look after them, so they are only shown. folder is the item number.
+    pub fn subscribed(&self) -> Res<Vec<Mod>> {
+        let mut found: Vec<_> = dirs(&self.game.workshop())?.into_iter().filter_map(|d| {
+            let m = json::read(&d.join("mod.json")).ok()?.ok()?;
+            let (folder, id) = (name_of(&d), text_of(&m, "id", ""));
+            Some(Mod { name: text_of(&m, "name", &id), description: description(&m), version: text_of(&m, "version", ""), author: text_of(&m, "author", ""), id, folder, ..Mod::default() })
+        }).filter(|m| is_item(&m.folder)).collect();
+        found.sort_by_key(|m| m.name.to_lowercase());
         Ok(found)
     }
 

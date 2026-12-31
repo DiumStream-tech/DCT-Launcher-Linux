@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.0
+
+- **Version sync with the Windows launcher:** brings the Linux launcher in line with the Windows changes up to 1.3.0, on top of 1.1.0.
+- **Steam Workshop:** **Get mods** also lists the Workshop mods, with author and subscribers. **Open in Steam** takes you to the page where you subscribe.
+- **My mods** shows the Workshop mods you subscribed to.
+- **Installed twice:** the launcher tells you when you have the same mod from the launcher and from the Workshop, and lets you remove one.
+- **ModUplink:** view, publish and update your own Steam Workshop mods.
+- Bundled the Linux Steamworks runtime library required by ModUplink.
+
 ## 1.1.0
 
 ### Rust Rewrite and Linux Integration

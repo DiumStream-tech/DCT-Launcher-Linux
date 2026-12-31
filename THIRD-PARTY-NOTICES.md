@@ -6403,3 +6403,8 @@ DEALINGS IN THE SOFTWARE.
 ````
 
 UE4SS is not included. The launcher downloads it from https://github.com/UE4SS-RE/RE-UE4SS when you install mod support.
+
+
+## Steamworks API runtime
+
+Linux builds bundle `assets/libsteam_api.so`, the Steamworks API runtime supplied for this project. Steamworks and the runtime remain subject to Valve Corporation's applicable SDK and distribution terms.

@@ -11,7 +11,7 @@ if [[ "${1:-}" == "--package" ]]; then
   OUTPUT="publish/linux-x64"
   rm -rf "$OUTPUT"
   mkdir -p "$OUTPUT/ui" dist
-  cp target/release/ModRack-Launcher LICENSE THIRD-PARTY-NOTICES.md "$OUTPUT/"
+  cp target/release/ModRack-Launcher LICENSE THIRD-PARTY-NOTICES.md assets/libsteam_api.so "$OUTPUT/"
   cp assets/icon.png "$OUTPUT/modrack-launcher.png"
   # Launchers up to 1.0.8 refuse an update without this file.
   echo "ModRack Launcher no longer needs this file. It lets version 1.0.8 and older update." > "$OUTPUT/ui/index.html"
